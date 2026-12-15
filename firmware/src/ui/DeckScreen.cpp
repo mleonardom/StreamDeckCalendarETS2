@@ -79,6 +79,12 @@ void DeckScreen::onTouchUp() {
 
 void DeckScreen::goHome() { _goTo(0); }
 
+void DeckScreen::nextPage() { _goTo(uint8_t((_page + 1) % deck::pageCount())); }
+
+void DeckScreen::prevPage() {
+  _goTo(uint8_t((_page + deck::pageCount() - 1) % deck::pageCount()));
+}
+
 void DeckScreen::_goTo(uint8_t page) {
   if (page >= deck::pageCount() || page == _page) return;
   _page = page;

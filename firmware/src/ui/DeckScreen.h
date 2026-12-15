@@ -33,6 +33,10 @@ class DeckScreen {
   // Pulsacion larga del boton fisico: vuelve a la pagina raiz.
   void goHome();
 
+  // Encoder: pagina siguiente / anterior, dando la vuelta.
+  void nextPage();
+  void prevPage();
+
  private:
   static constexpr uint32_t kLongPressMs = 1000;
   static constexpr int8_t kNone = -1;

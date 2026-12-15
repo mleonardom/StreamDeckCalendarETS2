@@ -20,7 +20,7 @@ cambia. El cableado está en [`../docs/hardware.md`](../docs/hardware.md).
 | 2 | TEMT6000 + brillo continuo | **Verificado y calibrado en la placa** |
 | 3 | USB compuesto (HID) + Deck con acciones locales | **Verificado en la placa** |
 | 4 | Audio (ES8311 + altavoz) | **Verificado en la placa** |
-| 5 | Encoders KY-040 con el PCF8574 | Pendiente |
+| 5 | Encoders KY-040 con el PCF8574 | **Verificado en la placa** |
 | 6 | Protocolo USB con la app + LittleFS (configuración e iconos) | Pendiente |
 
 ## Cambiar de pantalla
@@ -55,6 +55,21 @@ vendrá de `/deck.json` en LittleFS:
 Tipos de acción: `Hotkey`, `Media`, `Page` y `Mqtt`. `Mqtt` publica su texto en `displays/deck/<id>`
 (`displays/deck/02`), **sin retain**, porque es un evento y no un estado. Abajo, la franja muestra la página,
 si el PC ha enumerado el USB ("USB" o "sin USB") y el número de página.
+
+## Encoders
+
+Dos KY-040 a través del PCF8574 de una mochila de LCD (`0x27`), con su /INT soldado al GPIO21
+([`src/hw/Encoders.cpp`](src/hw/Encoders.cpp)). Una tarea atiende la interrupción, lee el puerto bajo el mutex del
+bus y decodifica la cuadratura con una tabla: un paso por clic. También lee cada 20 ms aunque no llegue la
+interrupción, como respaldo.
+
+| Encoder | Girar | Pulsar |
+|---|---|---|
+| 1 (P0-P2) | Volumen del PC | Silencio |
+| 2 (P4-P6) | Calendario: mes · Tablero: página · Deck: página | Calendario: hoy · Deck: página inicial |
+
+Hasta la fase 6 hacen lo mismo en todas las páginas; después, cada página de la Deck tendrá su configuración.
+Verificado: 140 pasos sin pérdidas a giro lento y rápido, y /INT funcionando.
 
 ## Sonido
 
@@ -120,6 +135,7 @@ pide BOOT para grabar. Úsalo solo para depurar arranques.
 | `A` | Estado del audio y volcado de registros del ES8311 |
 | `v` | Volumen 0 → 25 → 50 → 75 → 100 % (se guarda) |
 | `o` | Diagnóstico: alterna el pin de datos I²S entre 8 y 6 |
+| `e` | Estado de los encoders: puerto, /INT, interrupciones y posiciones |
 
 ## Lo que cambia respecto a MultyDeskETS2
 

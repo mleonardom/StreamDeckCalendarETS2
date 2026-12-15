@@ -35,6 +35,7 @@
 #include "core/Theme.h"
 #include "deck/Actions.h"
 #include "hw/Audio.h"
+#include "hw/Encoders.h"
 #include "hw/I2cBus.h"
 #include "hw/KeyButton.h"
 #include "hw/LightSensor.h"
@@ -399,6 +400,40 @@ void onKeyEvent(KeyButton::Event ev) {
   }
 }
 
+// Encoders. Hasta la fase 6 (configuracion desde la app) hacen lo mismo en
+// todas las paginas:
+//   - Encoder 1 (izquierdo): volumen del PC. Pulsar = silencio.
+//   - Encoder 2 (derecho): navegar en la pantalla actual. Calendario: mes
+//     anterior / siguiente, pulsar = hoy. Tablero: paginas. Deck: paginas,
+//     pulsar = pagina raiz.
+void onEncoderEvent(const encoders::Event& ev) {
+  if (ev.id == 0) {
+    if (ev.steps != 0) {
+      usbhid::tapMedia(ev.steps > 0 ? usbhid::media::VolumeUp : usbhid::media::VolumeDown);
+    } else if (ev.pressed) {
+      usbhid::tapMedia(usbhid::media::Mute);
+    }
+    return;
+  }
+
+  switch (modes.mode()) {
+    case AppMode::Calendar:
+      if (ev.steps > 0) screen.calendar().nextMonth();
+      if (ev.steps < 0) screen.calendar().prevMonth();
+      if (ev.pressed) screen.calendar().goToToday();
+      break;
+    case AppMode::Dashboard:
+      if (ev.steps > 0) dashboard.nextPage();
+      if (ev.steps < 0) dashboard.prevPage();
+      break;
+    case AppMode::Deck:
+      if (ev.steps > 0) deckScreen.nextPage();
+      if (ev.steps < 0) deckScreen.prevPage();
+      if (ev.pressed) deckScreen.goHome();
+      break;
+  }
+}
+
 void onDeckKey(const deck::Action& action, bool longPress) {
   // La pulsacion larga aun no hace nada distinto: misma accion.
   (void)longPress;
@@ -458,6 +493,9 @@ void onSerialCommand(int ch) {
       break;
     case 'A':
       audio::dump();
+      break;
+    case 'e':
+      encoders::dump();
       break;
     case 'o':
       audio::swapDataPin();
@@ -543,6 +581,8 @@ void setup() {
   settings::begin();
   BOOT_MARK("audio");
   audio::begin(settings::config().volume);
+  BOOT_MARK("encoders");
+  encoders::begin();
   dashcfg::begin();
 
   // Mantener el boton fisico al arrancar fuerza el portal de configuracion.
@@ -650,6 +690,15 @@ void loop() {
         if (s.event == touch::Event::Up) deckScreen.onTouchUp();
         break;
     }
+  }
+
+  encoders::Event encEv;
+  while (encoders::poll(&encEv)) {
+#ifdef SCREEN_DUMP
+    Serial.printf("[enc] %u %s\n", encEv.id,
+                  encEv.steps > 0 ? "+1" : encEv.steps < 0 ? "-1" : encEv.pressed ? "pulsado" : "soltado");
+#endif
+    onEncoderEvent(encEv);
   }
 
 #ifdef SEED_FIXTURES
