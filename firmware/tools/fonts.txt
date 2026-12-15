@@ -1,0 +1,19 @@
+# Fuentes .vlw del proyecto. Regenerar con:  python tools/ttf2vlw.py
+#
+# Formato:  salida.vlw | ruta del TTF | variacion | tamano en px | glifos
+#
+# La variacion puede ir vacia para usar la instancia por defecto. Los glifos van
+# literales: el subconjunto es lo que hace que una fuente de 96 px pese 30 KB en
+# vez de 340. Ampliarlo cuesta flash, asi que se anaden solo los que se usan.
+#
+# Bahnschrift es la DIN 1451 de Microsoft, la tipografia de las senales de
+# trafico y las matriculas alemanas. Viene con Windows 10/11 y es exactamente el
+# aire que se busca en un cuadro de camion.
+
+# OJO con el tamano: en TrueType es el CUADRATIN, no la altura del digito. En
+# Bahnschrift los digitos miden ~0,72 del cuadratin, asi que para digitos de
+# 96 px hace falta pedir 133, y para 72 px pedir 100. El nombre del archivo se
+# refiere a la altura REAL del digito, que es lo que usa include/Layout.h.
+speed-96.vlw | C:\Windows\Fonts\bahnschrift.ttf | SemiBold Condensed | 133 | 0123456789:
+speed-72.vlw | C:\Windows\Fonts\bahnschrift.ttf | SemiBold Condensed | 100 | 0123456789RN-
+gear-48.vlw  | C:\Windows\Fonts\bahnschrift.ttf | SemiBold Condensed |  67 | 0123456789RN-

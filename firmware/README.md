@@ -1,0 +1,147 @@
+# StreamDeck — firmware
+
+Firmware de **tres pantallas** para la **LCDWIKI ES3C40P** (ESP32-S3 N16R8, ST7796S 320x480 IPS
+en rotación 3 → **480x320 apaisado**, táctil capacitivo FT6336U):
+
+1. **Calendario**: calendario, reloj, clima (HTU21D) y escenas de openHAB.
+2. **Tablero ETS2**: el cuadro de mandos de Euro Truck Simulator 2.
+3. **Stream Deck**: botonera configurable desde una app de Windows.
+
+Parte de [`MultyDeskETS2`](../../MultyDeskETS2). Su README sigue siendo la referencia del calendario,
+las escenas y el tablero, que aquí se mantienen sin cambios. Este documento solo recoge lo que
+cambia. El cableado está en [`../docs/hardware.md`](../docs/hardware.md).
+
+## Estado
+
+| Fase | Qué | Estado |
+|---|---|---|
+| 0 | Arranque de la placa: panel, PSRAM, I²C, táctil | **Verificado en la placa** |
+| 1 | Calendario + ETS2 portados, ModeManager de 3 pantallas, Deck vacía | **Verificado en la placa** (botón físico incluido) |
+| 2 | TEMT6000 + brillo continuo | **Verificado y calibrado en la placa** |
+| 3 | USB compuesto (HID) + Deck con acciones locales | **Verificado en la placa** |
+| 4 | Audio (ES8311 + altavoz) | Pendiente |
+| 5 | Encoders KY-040 con el PCF8574 | Pendiente |
+| 6 | Protocolo USB con la app + LittleFS (configuración e iconos) | Pendiente |
+
+## Cambiar de pantalla
+
+Lo decide [`src/ui/ModeManager.cpp`](src/ui/ModeManager.cpp):
+
+| Situación | Resultado |
+|---|---|
+| El juego arranca | Al tablero **sin retardo**, desde cualquier pantalla (incluido el deck) |
+| El juego se pausa | Sigue en el tablero |
+| ETS2 cerrado o servidor caído durante 60 s | Vuelve a la pantalla **de la que vino**: calendario o deck |
+| **Botón físico, pulsación corta** | Calendario → Tablero → Deck → … Congela el automatismo hasta que el enlace cambie de verdad |
+| **Botón físico, pulsación larga** (2 s) | Calendario: ir a hoy · Tablero: página siguiente · Deck: página raíz |
+| Botón mantenido al arrancar | Portal de WiFiManager |
+
+El botón es un **pulsador físico** en GPIO14. En la pantalla no hay ningún control táctil para cambiar de pantalla.
+
+## Stream Deck
+
+Windows ve la placa como **DeskScreen02**, un dispositivo compuesto: puerto COM (`Serial`), teclado HID y
+control multimedia HID ([`src/usb/UsbHid.cpp`](src/usb/UsbHid.cpp)). Las teclas funcionan sin driver ni app.
+Van por **código de uso HID** (posición física), así que no dependen de la distribución del teclado.
+
+Configuración **embebida** de prueba ([`src/deck/DeckConfig.cpp`](src/deck/DeckConfig.cpp)); en la fase 6
+vendrá de `/deck.json` en LittleFS:
+
+| Página | Teclas |
+|---|---|
+| Inicio | Escritorio (Win+D), Explorador (Win+E), Recorte (Win+Mayús+S), Tareas (Ctrl+Mayús+Esc), Ajustes (Win+I) · Anterior, Play/Pausa, Siguiente, Silencio, Calculadora · Vol −, Vol +, Copiar, Pegar, Más > |
+| Teclas F | F13–F24 (para asignar atajos en OBS, Discord, AutoHotkey…) · MQTT de prueba · < Inicio |
+
+Tipos de acción: `Hotkey`, `Media`, `Page` y `Mqtt`. `Mqtt` publica su texto en `displays/deck/<id>`
+(`displays/deck/02`), **sin retain**, porque es un evento y no un estado. Abajo, la franja muestra la página,
+si el PC ha enumerado el USB ("USB" o "sin USB") y el número de página.
+
+## Brillo automático
+
+El TEMT6000 da una tensión proporcional a la luz (~5 mV/lux). [`src/hw/LightSensor.cpp`](src/hw/LightSensor.cpp)
+la suaviza (~2 s) y la pasa a una escala **logarítmica** de 0 a 1. Con ese valor, el brillo se interpola entre
+`brightnessMin` (15 %) y `brightnessMax` (100 %). Los porcentajes son **brillo percibido**:
+`Backlight` los eleva al cuadrado antes del PWM; con PWM lineal el cambio apenas se notaba. El tema automático
+usa la misma lectura, con dos umbrales (oscuro por debajo de 130 mV, claro por encima de 180 mV) y 4 s de
+permanencia.
+
+**Calibrado el 15-dic-2026** con el sensor arriba y mirando al frente, en su posición final: lámpara ~330 mV,
+penumbra ~88 mV, tapado ~50 mV. Ese es el suelo del ADC del S3, que nunca da 0. Por debajo de 50 mV el brillo
+ya va al mínimo. La orden `l` imprime la lectura.
+
+## Compilar y grabar
+
+```
+pio run -e streamdeck  -t upload    # produccion
+pio run -e sd-dev      -t upload    # + captura y ordenes por serie
+pio run -e sd-perf     -t upload    # + tiempos de http/json y heap
+pio run -e sd-offline  -t upload    # sin red ni juego: estado sembrado
+```
+
+USB nativo en modo TinyUSB: `Serial` es un CDC. **Se graba sin BOOT**: la subida abre el puerto a 1200
+baudios, el core reinicia en modo descarga y, al acabar, la placa arranca sola. Si el firmware que tiene la
+placa está colgado o es de `sd-diag`, conéctala con **BOOT** pulsado (sale como otro COM).
+
+`sd-diag` usa USB-Serial-JTAG, que **no tiene HID** (la Deck solo escribe en el log) y en Windows siempre
+pide BOOT para grabar. Úsalo solo para depurar arranques.
+
+Órdenes por serie en `-dev`/`-offline`:
+
+| Orden | Qué hace |
+|---|---|
+| `S` | Volcado de pantalla (`tools/screenshot.py`) |
+| `T` | Patrón de color |
+| `m` | Pantalla siguiente, igual que el botón |
+| `n` / `p` | Página siguiente / anterior del tablero |
+| `d` | Volcado de la telemetría |
+| `r` | Activa o desactiva la traza del táctil (coordenadas crudas y convertidas) |
+| `l` | Lectura del TEMT6000 y brillo objetivo |
+| `i` | Escaneo del bus I²C |
+| `x` | Volcado crudo de los registros del táctil durante 6 s |
+| `g` | Alterna la gamma del panel (TFT_eSPI / LCDWIKI) |
+
+## Lo que cambia respecto a MultyDeskETS2
+
+- **PSRAM de 8 MB.** El sprite compartido sigue en **SRAM interna** a propósito: el render de glifos
+  escribe píxel a píxel y la PSRAM es más lenta. Crece a 352x96 para que una tecla del deck quepa de una vez.
+- **Un solo bus I²C** (GPIO16/15) para el táctil, el codec, el HTU21D y el expansor, **con mutex**
+  ([`src/hw/I2cBus.h`](src/hw/I2cBus.h)). El HTU21D espera sus conversiones fuera del lock.
+- **Táctil capacitivo**: ya no hay calibración. La interfaz de `touch::poll()` no cambia.
+- **Secuencia de arranque del panel** de LCDWIKI (gamma e inversión del IPS), enviada desde
+  [`src/core/Display.cpp`](src/core/Display.cpp) tras `tft.init()`, sin tocar `lib/TFT_eSPI`.
+- **Mismo dispositivo `02`** que MultyDeskETS2, porque lo reemplaza: openHAB no cambia (escenas en
+  `displays/confs/scenes/02`). **No encender los dos a la vez**: pelearían por el mismo clientId de MQTT.
+- **Particiones de 16 MB**: dos ranuras de app de 4 MB y LittleFS de ~7,9 MB para la configuración del deck.
+  Las fuentes siguen en PROGMEM.
+
+## Arranque en la placa (fase 0) — verificado el 15-dic-2026
+
+- PSRAM de 8 MB y flash de 16 MB detectadas; el escaneo I²C ve el táctil (`0x38`) y el codec (`0x18`).
+- Imagen sin espejo y con colores correctos. **Rotación 1**: el USB-C queda a la derecha.
+- Táctil orientado: las flechas del calendario responden donde se tocan. Junto al borde, el FT6336U da
+  coordenadas unos píxeles hacia fuera: el botón de tema tiene 10 px de margen de toque (`Widget::setHitPad`).
+- WiFi, MQTT, festivos y escenas llegan como en MultyDeskETS2.
+
+Dos fallos daban el mismo síntoma (el USB conecta y desconecta sin parar; en un USB 3 ni enumera) y
+**no eran de cableado**:
+
+1. **La flash es de Zbit (`0x5E`) y no arranca en QIO.** El proyecto usa `dio_opi` / `dio`.
+2. **TFT_eSPI reiniciaba el chip en `tft.init()`**: en el S3 con el core 2.0.17 hace falta `-DUSE_FSPI_PORT`
+   (ver `platformio.ini`).
+
+Para diagnosticar un arranque que se cuelga: entorno `sd-diag` (USB-Serial-JTAG, que no se cae con el
+programa, y marcas `[boot] >>` antes de cada etapa) más `python tools/listen.py auto 60`.
+
+Arreglado después del arranque:
+- **Gamma del panel:** la de LCDWIKI oscurecía los grises medios (#C8D0D0 se veía como #707070). Se usa la de
+  TFT_eSPI, elegida mirando el panel. La orden `g` alterna las dos en caliente.
+- **Sprite en SRAM interna:** `setAttribute(PSRAM_ENABLE, false)` no bastaba, porque el core manda a PSRAM
+  cualquier `malloc` de más de 4 KB. Se sube el umbral (`heap_caps_malloc_extmem_enable`) mientras se crea.
+- **Error 31 de COM4:** lo provocaba el toque a 1200 baudios de la subida: `use_1200bps_touch = no` se lee
+  como la cadena "no", que es verdadera. En `sd-diag` va vacío.
+
+Pendiente:
+- Grabar `sd-diag` pide **BOOT al conectar**: en Windows el DTR/RTS del USB-Serial-JTAG no reinicia el chip,
+  y forzar el modo descarga desde el firmware deja la placa fuera del USB. Los demás entornos (TinyUSB) se
+  graban sin BOOT, comprobado en la fase 3.
+- Si el volcado de pantalla falsea el color en este panel, como pasaba en el FNK0103-S.

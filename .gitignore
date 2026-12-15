@@ -1,0 +1,12 @@
+# PlatformIO
+.pio/
+firmware/.vscode/.browse.c_cpp.db*
+firmware/.vscode/c_cpp_properties.json
+firmware/.vscode/launch.json
+firmware/.vscode/ipch
+
+# Credenciales: siempre en secrets.h, nunca versionadas ni persistidas en NVS.
+firmware/include/secrets.h
+
+# Capturas de pantalla de trabajo
+*.png
