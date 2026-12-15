@@ -11,7 +11,9 @@ namespace {
 // NVS arranca vacio: la config se rellena desde el portal de WiFiManager.
 constexpr const char* kNamespace = "sdeck";
 constexpr const char* kKeyConfig = "config";
-constexpr uint32_t kBlobVersion = 1;
+// 2: se anade el volumen. Un blob de la version 1 se descarta (vuelven los
+// valores por defecto, con el tema en automatico).
+constexpr uint32_t kBlobVersion = 2;
 
 struct ConfigBlob {
   uint32_t version;
@@ -38,6 +40,7 @@ void applyDefaults() {
   g_config.ampm = false;
   g_config.brightnessMax = defaults::kBrightnessMax;
   g_config.brightnessMin = defaults::kBrightnessMin;
+  g_config.volume = defaults::kVolume;
 }
 
 void buildTopics() {

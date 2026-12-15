@@ -27,6 +27,7 @@ struct Config {
   // entre los dos en escala logaritmica.
   uint8_t brightnessMax;
   uint8_t brightnessMin;
+  uint8_t volume;  // altavoz, 0..100
 };
 
 void begin();

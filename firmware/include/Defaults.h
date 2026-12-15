@@ -65,6 +65,9 @@ constexpr uint32_t kSensorIntervalMs = 30000;
 constexpr uint8_t kBrightnessMax = 100;
 constexpr uint8_t kBrightnessMin = 15;  // brillo percibido; con la curva cuadratica = 2,3% de PWM
 
+// Volumen del altavoz en % (0 = mudo). 50% = -20 dB en el DAC del ES8311.
+constexpr uint8_t kVolume = 50;
+
 // ---- Tablero: servidor de telemetria --------------------------------------
 // El servidor de Funbit (ets2-telemetry-server) corriendo en el PC del juego.
 //

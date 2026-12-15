@@ -16,6 +16,9 @@
 //   - El boton fisico recorre Calendario -> Tablero -> Deck y CONGELA la
 //     decision automatica hasta la siguiente transicion real del enlace.
 //     Asi se puede usar el deck a media partida sin que el tablero lo eche.
+//   - Sin servidor de telemetria (o sin WiFi) el boton SALTA el tablero: no
+//     tiene nada que mostrar. Con el servidor vivo aparece aunque el juego no
+//     este abierto.
 #pragma once
 
 #include <Arduino.h>
@@ -41,8 +44,14 @@ class ModeManager {
   bool tick(LinkState link, uint32_t now);
 
   // Boton fisico: pasa a la siguiente pantalla y desactiva el automatismo
-  // hasta la siguiente transicion real del enlace.
-  void cycle();
+  // hasta la siguiente transicion real del enlace. Sin servidor de ETS2 se
+  // salta el tablero (ver dashboardAvailable).
+  void cycle(LinkState link);
+
+  // El tablero solo tiene sentido si el servidor de telemetria responde.
+  static bool dashboardAvailable(LinkState l) {
+    return l == LinkState::GameOff || l == LinkState::Paused || l == LinkState::Driving;
+  }
 
   AppMode mode() const { return _mode; }
   bool isManual() const { return _manual; }

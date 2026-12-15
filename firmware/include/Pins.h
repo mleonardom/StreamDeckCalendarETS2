@@ -49,9 +49,13 @@ constexpr uint8_t kTouchInt = 17;
 // ---- Audio: ES8311 + amplificador -----------------------------------------
 constexpr uint8_t kI2sMclk = 4;
 constexpr uint8_t kI2sBclk = 5;
-constexpr uint8_t kI2sDout = 6;
 constexpr uint8_t kI2sLrck = 7;
-constexpr uint8_t kI2sDin = 8;
+// OJO: la tabla de LCDWIKI llama I2S_DO al GPIO6 e I2S_DI al GPIO8, pero desde
+// el punto de vista del CODEC. VERIFICADO en la placa (15-dic-2026): el ESP32
+// tiene que SACAR los datos por el GPIO8 (entra en DSDIN del ES8311); por el 6
+// no suena nada. El 6 es la salida del microfono (ASDOUT).
+constexpr uint8_t kI2sDout = 8;  // ESP32 -> codec (altavoz)
+constexpr uint8_t kI2sDin = 6;   // codec -> ESP32 (microfono, sin usar)
 constexpr uint8_t kAmpEnable = 1;  // ACTIVO BAJO
 
 // ---- Otros de la placa -----------------------------------------------------

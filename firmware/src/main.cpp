@@ -34,6 +34,7 @@
 #include "core/Settings.h"
 #include "core/Theme.h"
 #include "deck/Actions.h"
+#include "hw/Audio.h"
 #include "hw/I2cBus.h"
 #include "hw/KeyButton.h"
 #include "hw/LightSensor.h"
@@ -264,6 +265,7 @@ void onWidgetAction(WidgetId id, bool longPress) {
     case WidgetId::Scene2:
     case WidgetId::Scene3:
     case WidgetId::Scene4:
+      audio::play(audio::Sound::Click);
       onSceneAction(static_cast<uint8_t>(id) - static_cast<uint8_t>(WidgetId::Scene1), longPress);
       break;
 
@@ -383,7 +385,8 @@ void onKeyEvent(KeyButton::Event ev) {
   if (ev == KeyButton::Event::ShortPress) {
     // Calendario -> Tablero -> Deck. Congela el automatismo hasta que el
     // enlace cambie de verdad (ver ModeManager.h).
-    modes.cycle();
+    modes.cycle(linkState);
+    audio::play(audio::Sound::Page);
     enterMode(modes.mode());
     return;
   }
@@ -435,7 +438,7 @@ void onSerialCommand(int ch) {
     case 'n': dashboard.nextPage(); break;
     case 'p': dashboard.prevPage(); break;
     case 'm':
-      modes.cycle();
+      modes.cycle(linkState);
       enterMode(modes.mode());
       break;
     case 'r': {
@@ -450,6 +453,26 @@ void onSerialCommand(int ch) {
                     lightSensor.millivolts(), lightSensor.level(),
                     lightSensor.isDark() ? "oscuro" : "claro", targetBrightness());
       break;
+    case 'a':
+      audio::play(audio::Sound::Test);
+      break;
+    case 'A':
+      audio::dump();
+      break;
+    case 'o':
+      audio::swapDataPin();
+      audio::play(audio::Sound::Test);
+      break;
+    case 'v': {
+      // 0 -> 25 -> 50 -> 75 -> 100 -> 0. Se guarda en NVS.
+      const uint8_t v = audio::volume() >= 100 ? 0 : uint8_t((audio::volume() / 25 + 1) * 25);
+      audio::setVolume(v);
+      settings::mutableConfig().volume = v;
+      settings::save();
+      Serial.printf("[audio] volumen %u%%\n", v);
+      audio::play(audio::Sound::Click);
+      break;
+    }
     case 'g': {
       const uint8_t g = (display::gamma() + 1) % display::gammaCount();
       display::setGamma(g);
@@ -518,6 +541,8 @@ void setup() {
 
   BOOT_MARK("settings");
   settings::begin();
+  BOOT_MARK("audio");
+  audio::begin(settings::config().volume);
   dashcfg::begin();
 
   // Mantener el boton fisico al arrancar fuerza el portal de configuracion.
@@ -643,7 +668,10 @@ void loop() {
   // Sigue corriendo con el tablero en pantalla: la escena se armo antes de que
   // arrancara el juego y no tiene por que perderse por cambiar de personalidad.
   for (uint8_t fired = scenetimers::tick(now), i = 0; fired != 0; fired >>= 1, ++i) {
-    if (fired & 1u) publishScene(i);
+    if (fired & 1u) {
+      audio::play(audio::Sound::Alert);
+      publishScene(i);
+    }
   }
 
   if (now - lastSlowPoll >= 100) {

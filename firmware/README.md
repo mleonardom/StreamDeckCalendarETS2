@@ -19,7 +19,7 @@ cambia. El cableado está en [`../docs/hardware.md`](../docs/hardware.md).
 | 1 | Calendario + ETS2 portados, ModeManager de 3 pantallas, Deck vacía | **Verificado en la placa** (botón físico incluido) |
 | 2 | TEMT6000 + brillo continuo | **Verificado y calibrado en la placa** |
 | 3 | USB compuesto (HID) + Deck con acciones locales | **Verificado en la placa** |
-| 4 | Audio (ES8311 + altavoz) | Pendiente |
+| 4 | Audio (ES8311 + altavoz) | **Verificado en la placa** |
 | 5 | Encoders KY-040 con el PCF8574 | Pendiente |
 | 6 | Protocolo USB con la app + LittleFS (configuración e iconos) | Pendiente |
 
@@ -32,7 +32,7 @@ Lo decide [`src/ui/ModeManager.cpp`](src/ui/ModeManager.cpp):
 | El juego arranca | Al tablero **sin retardo**, desde cualquier pantalla (incluido el deck) |
 | El juego se pausa | Sigue en el tablero |
 | ETS2 cerrado o servidor caído durante 60 s | Vuelve a la pantalla **de la que vino**: calendario o deck |
-| **Botón físico, pulsación corta** | Calendario → Tablero → Deck → … Congela el automatismo hasta que el enlace cambie de verdad |
+| **Botón físico, pulsación corta** | Calendario → Tablero → Deck → … Congela el automatismo hasta que el enlace cambie de verdad. **Sin servidor de ETS2 (o sin WiFi) se salta el tablero** |
 | **Botón físico, pulsación larga** (2 s) | Calendario: ir a hoy · Tablero: página siguiente · Deck: página raíz |
 | Botón mantenido al arrancar | Portal de WiFiManager |
 
@@ -55,6 +55,23 @@ vendrá de `/deck.json` en LittleFS:
 Tipos de acción: `Hotkey`, `Media`, `Page` y `Mqtt`. `Mqtt` publica su texto en `displays/deck/<id>`
 (`displays/deck/02`), **sin retain**, porque es un evento y no un estado. Abajo, la franja muestra la página,
 si el PC ha enumerado el USB ("USB" o "sin USB") y el número de página.
+
+## Sonido
+
+Altavoz en JP3: códec ES8311 (I²C `0x18`) + amplificador FM8002E ([`src/hw/Audio.cpp`](src/hw/Audio.cpp)).
+Los sonidos se **sintetizan** al vuelo (tonos con envolvente a 16 kHz), sin archivos:
+
+| Sonido | Cuándo |
+|---|---|
+| Clic | Tecla de la Deck o botón de escena |
+| Blip de dos notas | Cambio de pantalla con el botón físico |
+| Aviso de tres tonos | Vence el temporizador de una escena |
+
+- **Datos I²S por el GPIO8**, no por el 6: la tabla de LCDWIKI nombra los pines desde el códec.
+- **Arranque del amplificador:** tarda en arrancar, y con 20 ms se perdía el primer clic. Ahora se esperan 150 ms
+  al encenderlo y se mantiene encendido 60 s tras el último sonido.
+- **Volumen:** en `Settings` (NVS), por defecto 50 %. Se aplica en el DAC del códec: 100 % = 0 dB, 1 % = −40 dB.
+  En la placa se dejó al 100 %.
 
 ## Brillo automático
 
@@ -99,6 +116,10 @@ pide BOOT para grabar. Úsalo solo para depurar arranques.
 | `i` | Escaneo del bus I²C |
 | `x` | Volcado crudo de los registros del táctil durante 6 s |
 | `g` | Alterna la gamma del panel (TFT_eSPI / LCDWIKI) |
+| `a` | Escala de prueba por el altavoz |
+| `A` | Estado del audio y volcado de registros del ES8311 |
+| `v` | Volumen 0 → 25 → 50 → 75 → 100 % (se guarda) |
+| `o` | Diagnóstico: alterna el pin de datos I²S entre 8 y 6 |
 
 ## Lo que cambia respecto a MultyDeskETS2
 

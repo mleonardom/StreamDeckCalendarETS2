@@ -28,7 +28,9 @@ Solo hay **cuatro GPIO libres** en el conector de expansión: 2, 3, 14 y 21.
 | Libre | GPIO3 | Strapping de JTAG, inocuo |
 | I²C SDA / SCL | GPIO16 / GPIO15 | Conector IIC. Compartido con el táctil y el codec |
 | Táctil RST / INT | GPIO18 / GPIO17 | En placa |
-| I²S MCLK, BCLK, DOUT, LRCK, DIN | 4, 5, 6, 7, 8 | En placa |
+| I²S MCLK, BCLK, LRCK | 4, 5, 7 | En placa |
+| I²S datos ESP32 → códec (altavoz) | **8** | LCDWIKI lo llama `I2S_DI` (nombre desde el códec). Verificado: por el 6 no suena |
+| I²S datos códec → ESP32 (micrófono) | 6 | LCDWIKI: `I2S_DO` |
 | Amplificador enable | GPIO1 | En placa, **activo bajo** |
 | Panel MOSI, MISO, SCLK, CS, DC, BL | 11, 13, 12, 10, 46, 45 | En placa. El reset del panel es el EN |
 

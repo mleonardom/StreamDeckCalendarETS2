@@ -3,6 +3,7 @@
 #include "core/Display.h"
 #include "core/Fonts.h"
 #include "core/Theme.h"
+#include "hw/Audio.h"
 #include "usb/UsbHid.h"
 
 namespace ld = layout::deck;
@@ -63,6 +64,7 @@ void DeckScreen::onTouchUp() {
   const bool longPress = millis() - _pressedAt >= kLongPressMs;
   _pressed = kNone;
   _dirtyKeys |= (1u << k);
+  audio::play(audio::Sound::Click);
 
   const deck::Key& key = deck::page(_page).keys[k];
   Serial.printf("[deck] pagina %u tecla %u '%s'%s\n", _page + 1, k + 1, key.label,

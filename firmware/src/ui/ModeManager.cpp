@@ -23,9 +23,11 @@ void ModeManager::_set(AppMode m) {
   if (m != AppMode::Dashboard) _home = m;
 }
 
-void ModeManager::cycle() {
+void ModeManager::cycle(LinkState link) {
   switch (_mode) {
-    case AppMode::Calendar: _set(AppMode::Dashboard); break;
+    case AppMode::Calendar:
+      _set(dashboardAvailable(link) ? AppMode::Dashboard : AppMode::Deck);
+      break;
     case AppMode::Dashboard: _set(AppMode::Deck); break;
     case AppMode::Deck: _set(AppMode::Calendar); break;
   }
