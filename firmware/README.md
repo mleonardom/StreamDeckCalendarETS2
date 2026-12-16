@@ -21,7 +21,8 @@ cambia. El cableado está en [`../docs/hardware.md`](../docs/hardware.md).
 | 3 | USB compuesto (HID) + Deck con acciones locales | **Verificado en la placa** |
 | 4 | Audio (ES8311 + altavoz) | **Verificado en la placa** |
 | 5 | Encoders KY-040 con el PCF8574 | **Verificado en la placa** |
-| 6 | Protocolo USB con la app + LittleFS (configuración e iconos) | Pendiente |
+| 6 | Protocolo USB con la app + LittleFS (configuración e iconos) | **Verificado en la placa** con `tools/deckctl.py` |
+| — | App de Windows (C# / WPF, en `app/`) | Pendiente |
 
 ## Cambiar de pantalla
 
@@ -40,21 +41,44 @@ El botón es un **pulsador físico** en GPIO14. En la pantalla no hay ningún co
 
 ## Stream Deck
 
-Windows ve la placa como **DeskScreen02**, un dispositivo compuesto: puerto COM (`Serial`), teclado HID y
-control multimedia HID ([`src/usb/UsbHid.cpp`](src/usb/UsbHid.cpp)). Las teclas funcionan sin driver ni app.
-Van por **código de uso HID** (posición física), así que no dependen de la distribución del teclado.
+Windows ve la placa como **DeskScreen02**, un dispositivo compuesto: puerto COM (`Serial`), teclado HID,
+control multimedia HID ([`src/usb/UsbHid.cpp`](src/usb/UsbHid.cpp)) y un **HID vendor** para la app
+([`src/usb/HostLink.cpp`](src/usb/HostLink.cpp)). Las teclas funcionan sin driver ni app. Van por **código de
+uso HID** (posición física), así que no dependen de la distribución del teclado.
 
-Configuración **embebida** de prueba ([`src/deck/DeckConfig.cpp`](src/deck/DeckConfig.cpp)); en la fase 6
-vendrá de `/deck.json` en LittleFS:
+**Configuración:** `/deck.json` en LittleFS, de 1 a 32 páginas de 15 teclas con rótulo, color, icono y acción, y
+lo que hacen los encoders en cada página. Si el archivo no existe, se usa la embebida
+([`src/deck/DeckDefault.h`](src/deck/DeckDefault.h)), que tiene el mismo formato. Un JSON que no vale se rechaza
+y la Deck sigue con la configuración anterior. **Iconos:** `/icons/<nombre>.bin`, 80×80 RGB565, cacheados en
+PSRAM.
 
-| Página | Teclas |
-|---|---|
-| Inicio | Escritorio (Win+D), Explorador (Win+E), Recorte (Win+Mayús+S), Tareas (Ctrl+Mayús+Esc), Ajustes (Win+I) · Anterior, Play/Pausa, Siguiente, Silencio, Calculadora · Vol −, Vol +, Copiar, Pegar, Más > |
-| Teclas F | F13–F24 (para asignar atajos en OBS, Discord, AutoHotkey…) · MQTT de prueba · < Inicio |
+**Acciones:**
+- **Las ejecuta la placa:** `hotkey`, `media`, `page` y `mqtt`. `mqtt` publica en `displays/deck/02`, sin
+  retain.
+- **Las ejecuta la app:** `launch` (programas, documentos o URLs) y `text`. La placa le manda un aviso con la
+  página y la tecla. Sin la app conectada, esas teclas suenan a error.
 
-Tipos de acción: `Hotkey`, `Media`, `Page` y `Mqtt`. `Mqtt` publica su texto en `displays/deck/<id>`
-(`displays/deck/02`), **sin retain**, porque es un evento y no un estado. Abajo, la franja muestra la página,
-si el PC ha enumerado el USB ("USB" o "sin USB") y el número de página.
+**Franja inferior:** nombre de la página, un punto por página, y dos etiquetas: **USB** (teclado enumerado) y
+**APP** (app conectada).
+
+El contrato con la app (órdenes, `deck.json`, iconos) está en
+[`docs/protocolo-usb.md`](../docs/protocolo-usb.md).
+
+### `tools/deckctl.py`: app mínima
+
+Hace de app de Windows desde la línea de órdenes. Requiere `pip install hidapi pillow`.
+
+```
+python tools/deckctl.py info                          # nombre, páginas, espacio libre
+python tools/deckctl.py push-config tools/deck.example.json
+python tools/deckctl.py get-config [salida.json]
+python tools/deckctl.py icon notepad imagen.png --reload
+python tools/deckctl.py ls /icons
+python tools/deckctl.py listen --run                  # ejecuta launch/text al pulsarlas
+```
+
+[`tools/deck.example.json`](tools/deck.example.json) es la configuración de prueba más una página "PC" con
+`launch`, `text`, un icono y encoders propios.
 
 ## Encoders
 
@@ -68,7 +92,7 @@ interrupción, como respaldo.
 | 1 (P0-P2) | Volumen del PC | Silencio |
 | 2 (P4-P6) | Calendario: mes · Tablero: página · Deck: página | Calendario: hoy · Deck: página inicial |
 
-Hasta la fase 6 hacen lo mismo en todas las páginas; después, cada página de la Deck tendrá su configuración.
+En la Deck hacen lo que diga cada página de `deck.json` (por defecto, lo de la tabla); en las demás pantallas, siempre lo de la tabla.
 Verificado: 140 pasos sin pérdidas a giro lento y rápido, y /INT funcionando.
 
 ## Sonido

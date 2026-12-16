@@ -33,7 +33,8 @@
 #include "core/Fonts.h"
 #include "core/Settings.h"
 #include "core/Theme.h"
-#include "deck/Actions.h"
+#include "core/Storage.h"
+#include "deck/DeckConfig.h"
 #include "hw/Audio.h"
 #include "hw/Encoders.h"
 #include "hw/I2cBus.h"
@@ -51,6 +52,7 @@
 #include "ui/DeckScreen.h"
 #include "ui/ModeManager.h"
 #include "ui/ScreenMain.h"
+#include "usb/HostLink.h"
 #include "usb/UsbHid.h"
 
 #ifdef SEED_FIXTURES
@@ -400,13 +402,17 @@ void onKeyEvent(KeyButton::Event ev) {
   }
 }
 
-// Encoders. Hasta la fase 6 (configuracion desde la app) hacen lo mismo en
-// todas las paginas:
-//   - Encoder 1 (izquierdo): volumen del PC. Pulsar = silencio.
-//   - Encoder 2 (derecho): navegar en la pantalla actual. Calendario: mes
-//     anterior / siguiente, pulsar = hoy. Tablero: paginas. Deck: paginas,
-//     pulsar = pagina raiz.
+// Encoders.
+//   - Con la Deck a la vista: lo que diga la pagina actual (deck.json). Por
+//     defecto, el 1 es el volumen del PC y el 2 pasa paginas.
+//   - En las demas pantallas, fijo: el 1 es el volumen del PC (pulsar =
+//     silencio) y el 2 navega: calendario por meses (pulsar = hoy), tablero
+//     por paginas.
 void onEncoderEvent(const encoders::Event& ev) {
+  if (modes.mode() == AppMode::Deck) {
+    deckScreen.onEncoder(ev.id, ev.steps, ev.pressed);
+    return;
+  }
   if (ev.id == 0) {
     if (ev.steps != 0) {
       usbhid::tapMedia(ev.steps > 0 ? usbhid::media::VolumeUp : usbhid::media::VolumeDown);
@@ -426,18 +432,9 @@ void onEncoderEvent(const encoders::Event& ev) {
       if (ev.steps > 0) dashboard.nextPage();
       if (ev.steps < 0) dashboard.prevPage();
       break;
-    case AppMode::Deck:
-      if (ev.steps > 0) deckScreen.nextPage();
-      if (ev.steps < 0) deckScreen.prevPage();
-      if (ev.pressed) deckScreen.goHome();
+    case AppMode::Deck:  // atendido arriba
       break;
   }
-}
-
-void onDeckKey(const deck::Action& action, bool longPress) {
-  // La pulsacion larga aun no hace nada distinto: misma accion.
-  (void)longPress;
-  deck::run(action);
 }
 
 void slowPoll() {
@@ -565,7 +562,8 @@ void setup() {
                 ESP.getFlashChipSize() / (1024 * 1024));
   heapReport("al arrancar");
 
-  usbhid::begin();  // teclado y multimedia; el USB ya lo arranco el core
+  usbhid::begin();    // teclado y multimedia; el USB ya lo arranco el core
+  hostlink::begin();  // canal con la app de Windows (HID vendor)
 
   // El bus I2C antes que nadie: lo usan el tactil, el HTU21D (desde la tarea de
   // red), el codec de audio y el expansor de los encoders.
@@ -641,8 +639,10 @@ void setup() {
   BOOT_MARK("widgets");
   screen.begin(canvas);
   dashboard.begin(canvas, dashcfg::config().page);
+  BOOT_MARK("deck");
+  storage::begin();
+  deck::load();
   deckScreen.begin(canvas);
-  deckScreen.setKeyCallback(onDeckKey);
 
   modes.begin(linkState == LinkState::Driving || linkState == LinkState::Paused);
   BOOT_MARK("primer pintado");
@@ -690,6 +690,13 @@ void loop() {
         if (s.event == touch::Event::Up) deckScreen.onTouchUp();
         break;
     }
+  }
+
+  hostlink::poll();
+  if (hostlink::takeReload()) {
+    // La app subio una configuracion nueva: se repinta en el siguiente tick
+    // si la Deck esta a la vista, y al entrar en ella si no.
+    deckScreen.onConfigReloaded();
   }
 
   encoders::Event encEv;

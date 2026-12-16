@@ -3,10 +3,17 @@
 #include "core/Display.h"
 #include "core/Fonts.h"
 #include "core/Theme.h"
+#include "deck/Actions.h"
+#include "deck/IconCache.h"
 #include "hw/Audio.h"
+#include "usb/HostLink.h"
 #include "usb/UsbHid.h"
 
 namespace ld = layout::deck;
+
+bool DeckScreen::isEmpty(const deck::Key& k) {
+  return k.label[0] == '\0' && k.icon[0] == '\0' && k.action.type == deck::ActionType::None;
+}
 
 void DeckScreen::begin(Canvas& c) {
   (void)c;
@@ -25,9 +32,10 @@ void DeckScreen::redrawAll(Canvas& c) {
 }
 
 void DeckScreen::tick(Canvas& c) {
-  // La franja dice si el PC ve el teclado: sin eso, una tecla que "no hace
-  // nada" no se distingue de un cable solo de carga.
-  if (usbhid::ready() != _usbShown) _dirtyBar = true;
+  // La franja dice si el PC ve el teclado y si la app esta conectada: sin
+  // eso, una tecla que "no hace nada" no se distingue de un cable solo de
+  // carga o de la app cerrada.
+  if (usbhid::ready() != _usbShown || hostlink::appConnected() != _appShown) _dirtyBar = true;
 
   if (_dirtyKeys != 0) {
     for (uint8_t i = 0; i < ld::kCount; ++i) {
@@ -64,25 +72,74 @@ void DeckScreen::onTouchUp() {
   const bool longPress = millis() - _pressedAt >= kLongPressMs;
   _pressed = kNone;
   _dirtyKeys |= (1u << k);
-  audio::play(audio::Sound::Click);
 
   const deck::Key& key = deck::page(_page).keys[k];
+  const deck::Action& a = key.action;
   Serial.printf("[deck] pagina %u tecla %u '%s'%s\n", _page + 1, k + 1, key.label,
                 longPress ? " (larga)" : "");
 
-  if (key.action.type == deck::ActionType::Page) {
-    _goTo(uint8_t(key.action.code));
+  // La app recibe todas las pulsaciones (le sirven para reflejarlas), pero
+  // solo actua en las suyas.
+  hostlink::sendKeyEvent(_page, k, a.type, longPress);
+
+  if (deck::needsApp(a) && !hostlink::appConnected()) {
+    Serial.println("[deck] accion de la app, pero la app no esta conectada");
+    audio::play(audio::Sound::Error);
     return;
   }
-  if (_onKey != nullptr) _onKey(key.action, longPress);
+  audio::play(audio::Sound::Click);
+  if (a.type == deck::ActionType::Page) {
+    _runPage(a.code);
+  } else {
+    deck::runLocal(a);
+  }
+}
+
+void DeckScreen::onEncoder(uint8_t encoder, int8_t steps, bool pressed) {
+  if (encoder >= deck::kEncoders) return;
+  uint8_t input;
+  if (steps < 0) input = uint8_t(deck::EncInput::Left);
+  else if (steps > 0) input = uint8_t(deck::EncInput::Right);
+  else if (pressed) input = uint8_t(deck::EncInput::Press);
+  else return;  // soltar el pulsador no hace nada
+
+  const deck::Action& a = deck::page(_page).encoders[encoder][input];
+  hostlink::sendEncoderEvent(_page, encoder, input, a.type);
+  if (deck::needsApp(a)) {
+    if (!hostlink::appConnected()) audio::play(audio::Sound::Error);
+    return;
+  }
+  if (a.type == deck::ActionType::Page) {
+    _runPage(a.code);
+  } else {
+    deck::runLocal(a);
+  }
+}
+
+void DeckScreen::_runPage(uint16_t code) {
+  switch (code) {
+    case deck::kPageNext: nextPage(); break;
+    case deck::kPagePrev: prevPage(); break;
+    case deck::kPageHome: goHome(); break;
+    default: _goTo(uint8_t(code)); break;
+  }
 }
 
 void DeckScreen::goHome() { _goTo(0); }
 
-void DeckScreen::nextPage() { _goTo(uint8_t((_page + 1) % deck::pageCount())); }
+void DeckScreen::nextPage() {
+  if (deck::pageCount() > 0) _goTo(uint8_t((_page + 1) % deck::pageCount()));
+}
 
 void DeckScreen::prevPage() {
-  _goTo(uint8_t((_page + deck::pageCount() - 1) % deck::pageCount()));
+  if (deck::pageCount() > 0) _goTo(uint8_t((_page + deck::pageCount() - 1) % deck::pageCount()));
+}
+
+void DeckScreen::onConfigReloaded() {
+  if (_page >= deck::pageCount()) _page = 0;
+  _pressed = kNone;
+  _dirtyKeys = kAllKeys;
+  _dirtyBar = true;
 }
 
 void DeckScreen::_goTo(uint8_t page) {
@@ -99,21 +156,45 @@ void DeckScreen::_renderKey(Canvas& c, uint8_t i) {
 
   TFT_eSprite& r = c.open(ld::keyX(i), ld::keyY(i), ld::kKey, ld::kKey, t.background);
 
-  if (key.action.type == deck::ActionType::None) {
+  if (isEmpty(key)) {
     // Hueco: solo un contorno tenue, para que la rejilla no parezca rota.
     r.drawRoundRect(0, 0, ld::kKey, ld::kKey, ld::kRadius, t.calendarLine);
     c.commit();
     return;
   }
 
-  // Al pulsar se invierte: fondo blanco y rotulo del color de la tecla.
   const bool pressed = (_pressed == int8_t(i));
+  const int16_t cx = ld::kKey / 2;
+  const uint16_t* icon = icons::get(key.icon);
+
+  if (icon != nullptr) {
+    // Icono: ocupa la tecla menos un marco de 3 px, que es el color de la
+    // tecla (o blanco al pulsar). El rotulo, si lo hay, va encima abajo.
+    r.fillSmoothRoundRect(0, 0, ld::kKey, ld::kKey, ld::kRadius, pressed ? TFT_WHITE : key.color,
+                          t.background);
+    const int16_t m = (ld::kKey - icons::kSize) / 2;
+    r.pushImage(m, m, icons::kSize, icons::kSize, icon);
+    if (key.label[0] != '\0') {
+      c.setFont(fonts::Tiny8);
+      r.setTextDatum(BC_DATUM);
+      // Sin color de fondo, la fuente suave se mezcla con el icono; la sombra
+      // negra desplazada un pixel lo hace legible sobre cualquier dibujo.
+      const int16_t y = ld::kKey - 6 - fonts::Tiny8.baselineFix;
+      r.setTextColor(TFT_BLACK);
+      r.drawString(key.label, cx + 1, y + 1);
+      r.setTextColor(TFT_WHITE);
+      r.drawString(key.label, cx, y);
+    }
+    c.commit();
+    return;
+  }
+
+  // Sin icono: tecla de color con rotulo. Al pulsar se invierte.
   const uint16_t fill = pressed ? TFT_WHITE : key.color;
   const uint16_t ink = pressed ? key.color : TFT_WHITE;
   r.fillSmoothRoundRect(0, 0, ld::kKey, ld::kKey, ld::kRadius, fill, t.background);
 
-  const bool hasHint = key.hint != nullptr && key.hint[0] != '\0';
-  const int16_t cx = ld::kKey / 2;
+  const bool hasHint = key.hint[0] != '\0';
   const int16_t maxW = ld::kKey - 8;
 
   // Rotulo: fuente normal y, si no cabe, la pequena. MC_DATUM centra la caja
@@ -138,23 +219,99 @@ void DeckScreen::_renderKey(Canvas& c, uint8_t i) {
   c.commit();
 }
 
+namespace {
+
+// Acento de la franja. El `info` del tema claro es cian puro, que sobre blanco
+// no se ve (comprobado en la placa): ahi se usa el azul de las teclas de
+// sistema. Y el texto sobre el acento, el que contraste en cada tema.
+struct Accent {
+  uint16_t fill;
+  uint16_t ink;
+};
+Accent accent() {
+  if (theme::activeId() == ThemeId::Light) return {0x2B76 /* #2F6FB0 */, TFT_WHITE};
+  return {theme::active().info, TFT_BLACK};
+}
+
+// Etiqueta de estado redondeada: rellena si `on`, solo contorno si no.
+void drawChip(TFT_eSprite& r, int16_t x, int16_t cy, const char* text, bool on, uint16_t offColor,
+              uint16_t bg) {
+  const Accent a = accent();
+  const uint16_t onColor = a.fill;
+  constexpr int16_t kW = 44, kH = 20;
+  const int16_t y = cy - kH / 2;
+  if (on) {
+    r.fillSmoothRoundRect(x, y, kW, kH, kH / 2, onColor, bg);
+  } else {
+    r.fillSmoothRoundRect(x, y, kW, kH, kH / 2, offColor, bg);
+    r.fillSmoothRoundRect(x + 1, y + 1, kW - 2, kH - 2, kH / 2 - 1, bg, offColor);
+  }
+  r.setTextDatum(MC_DATUM);
+  r.setTextColor(on ? a.ink : offColor, on ? onColor : bg);
+  r.drawString(text, x + kW / 2, cy - fonts::Tiny8.baselineFix);
+}
+
+}  // namespace
+
+// La franja va en tres trozos (el sprite no llega a 480 de ancho):
+//   [ marca + nombre de pagina ] [ puntos de pagina ] [ USB  APP ]
+// con una linea fina encima que la separa de la rejilla.
 void DeckScreen::_renderBar(Canvas& c) {
   const Theme& t = theme::active();
-  c.setFont(fonts::Body16);
+  constexpr int16_t kZoneW = layout::kScreenW / 3;  // 160
+  const int16_t cy = ld::kBarH / 2 + 1;
 
-  TFT_eSprite& l = c.open(0, ld::kBarY, ld::kBarHalfW, ld::kBarH, t.background);
-  l.setTextDatum(ML_DATUM);
-  l.setTextColor(t.foreground, t.background);
-  l.drawString(deck::page(_page).name, ld::kX0 + 4, ld::kBarH / 2 - fonts::Body16.baselineFix);
-  c.commit();
+  // Izquierda: nombre de la pagina con una marca de color delante.
+  {
+    TFT_eSprite& r = c.open(0, ld::kBarY, kZoneW, ld::kBarH, t.background);
+    r.drawFastHLine(ld::kX0, 0, kZoneW - ld::kX0, t.calendarLine);
+    r.fillSmoothRoundRect(ld::kX0 + 2, cy - 8, 4, 16, 2, accent().fill, t.background);
+    c.setFont(fonts::Body16);
+    r.setTextDatum(ML_DATUM);
+    r.setTextColor(t.foreground, t.background);
+    r.drawString(deck::page(_page).name, ld::kX0 + 14, cy - fonts::Body16.baselineFix);
+    c.commit();
+  }
 
+  // Centro: un punto por pagina (o "3/20" si no caben).
+  {
+    TFT_eSprite& r = c.open(kZoneW, ld::kBarY, kZoneW, ld::kBarH, t.background);
+    r.drawFastHLine(0, 0, kZoneW, t.calendarLine);
+    const uint8_t n = deck::pageCount();
+    constexpr int16_t kStep = 14, kR = 4;
+    if (n > 1 && n * kStep <= kZoneW - 16) {
+      const int16_t x0 = kZoneW / 2 - (n - 1) * kStep / 2;
+      for (uint8_t i = 0; i < n; ++i) {
+        const int16_t x = x0 + i * kStep;
+        if (i == _page) {
+          r.fillSmoothCircle(x, cy, kR + 1, accent().fill, t.background);
+        } else {
+          r.fillSmoothCircle(x, cy, kR, t.calendarLine, t.background);
+        }
+      }
+    } else if (n > 1) {
+      char buf[12];
+      snprintf(buf, sizeof(buf), "%u / %u", _page + 1, n);
+      c.setFont(fonts::Body16);
+      r.setTextDatum(MC_DATUM);
+      r.setTextColor(t.secondaryForeground, t.background);
+      r.drawString(buf, kZoneW / 2, cy - fonts::Body16.baselineFix);
+    }
+    c.commit();
+  }
+
+  // Derecha: estado del USB (el teclado) y de la app.
   _usbShown = usbhid::ready();
-  TFT_eSprite& rr = c.open(ld::kBarHalfW, ld::kBarY, ld::kBarHalfW, ld::kBarH, t.background);
-  rr.setTextDatum(MR_DATUM);
-  char buf[32];
-  snprintf(buf, sizeof(buf), "%s   %u/%u", _usbShown ? "USB" : "sin USB", _page + 1,
-           deck::pageCount());
-  rr.setTextColor(_usbShown ? t.secondaryForeground : t.warning, t.background);
-  rr.drawString(buf, ld::kBarHalfW - ld::kX0 - 4, ld::kBarH / 2 - fonts::Body16.baselineFix);
-  c.commit();
+  _appShown = hostlink::appConnected();
+  {
+    TFT_eSprite& r = c.open(2 * kZoneW, ld::kBarY, kZoneW, ld::kBarH, t.background);
+    r.drawFastHLine(0, 0, kZoneW - ld::kX0, t.calendarLine);
+    c.setFont(fonts::Tiny8);
+    const int16_t right = kZoneW - ld::kX0;
+    // Sin USB es un problema (las teclas no llegan): contorno naranja. Sin app
+    // es lo normal si no se usa: contorno gris.
+    drawChip(r, right - 44, cy, "APP", _appShown, t.calendarLine, t.background);
+    drawChip(r, right - 44 - 6 - 44, cy, "USB", _usbShown, t.warning, t.background);
+    c.commit();
+  }
 }

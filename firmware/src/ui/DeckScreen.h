@@ -1,10 +1,12 @@
 // Pantalla Stream Deck: rejilla de 5x3 teclas de la pagina actual.
 //
-// FASE 3: dibuja la configuracion embebida (deck/DeckConfig) con rotulo y
-// color. Las teclas de pagina se resuelven aqui; las demas acciones se pasan a
-// main.cpp por el callback. Los iconos y la configuracion desde LittleFS
-// llegan en la fase 6. La interfaz publica tiene la misma forma que
-// ScreenMain, para que main.cpp trate las tres pantallas igual.
+// Dibuja la configuracion de deck/DeckConfig (rotulo, color e icono) y ejecuta
+// las acciones: las de la placa (HID, MQTT), las de pagina aqui mismo, y las
+// de la app (Launch, Text) como evento por usb/HostLink. Los encoders, cuando
+// se ve la Deck, hacen lo que diga la pagina actual.
+//
+// La interfaz publica tiene la misma forma que ScreenMain, para que main.cpp
+// trate las tres pantallas igual.
 #pragma once
 
 #include <Arduino.h>
@@ -13,13 +15,9 @@
 #include "core/Canvas.h"
 #include "deck/DeckConfig.h"
 
-// Tecla del deck soltada. `longPress` distingue mantener >= kLongPressMs.
-using DeckKeyFn = void (*)(const deck::Action& action, bool longPress);
-
 class DeckScreen {
  public:
   void begin(Canvas& c);
-  void setKeyCallback(DeckKeyFn fn) { _onKey = fn; }
 
   // Pantalla completa (al entrar en la pantalla o cambiar de tema).
   void redrawAll(Canvas& c);
@@ -30,20 +28,30 @@ class DeckScreen {
   void onTouchDown(int16_t x, int16_t y);
   void onTouchUp();
 
+  // Encoder con la Deck a la vista: `steps` != 0 es giro, si no, pulsador.
+  void onEncoder(uint8_t encoder, int8_t steps, bool pressed);
+
   // Pulsacion larga del boton fisico: vuelve a la pagina raiz.
   void goHome();
 
-  // Encoder: pagina siguiente / anterior, dando la vuelta.
+  // Pagina siguiente / anterior, dando la vuelta.
   void nextPage();
   void prevPage();
+
+  // La configuracion ha cambiado (la app subio otra): repintar todo en el
+  // siguiente tick, sin salirse de las paginas que existan.
+  void onConfigReloaded();
 
  private:
   static constexpr uint32_t kLongPressMs = 1000;
   static constexpr int8_t kNone = -1;
   static constexpr uint16_t kAllKeys = (1u << layout::deck::kCount) - 1;
 
+  static bool isEmpty(const deck::Key& k);
+
   int8_t _hit(int16_t x, int16_t y) const;
   void _goTo(uint8_t page);
+  void _runPage(uint16_t code);
   void _renderKey(Canvas& c, uint8_t i);
   void _renderBar(Canvas& c);
 
@@ -55,6 +63,5 @@ class DeckScreen {
   uint16_t _dirtyKeys = 0;
   bool _dirtyBar = false;
   bool _usbShown = false;  // estado del USB que muestra la franja
-
-  DeckKeyFn _onKey = nullptr;
+  bool _appShown = false;  // idem, de la app
 };

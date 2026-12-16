@@ -19,6 +19,7 @@ enum class Sound : uint8_t {
   Click,   // tecla de la Deck
   Page,    // cambio de pantalla con el boton fisico
   Alert,   // vencimiento del temporizador de una escena
+  Error,   // accion que no se pudo hacer (p. ej. tecla de la app sin la app)
   Test,    // escala de prueba (orden 'a' por serie)
 };
 

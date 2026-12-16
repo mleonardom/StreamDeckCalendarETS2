@@ -151,6 +151,7 @@ constexpr Note kClick[] = {{2400, 14, true}};
 constexpr Note kPage[] = {{880, 45, true}, {1320, 70, true}};
 constexpr Note kAlert[] = {{1047, 130, false}, {0, 70, false}, {1047, 130, false},
                            {0, 70, false},     {1568, 260, false}};
+constexpr Note kError[] = {{330, 90, false}, {0, 40, false}, {262, 140, false}};
 constexpr Note kTest[] = {{523, 160, false}, {587, 160, false}, {659, 160, false},
                           {698, 160, false}, {784, 160, false}, {880, 160, false},
                           {988, 160, false}, {1047, 320, false}};
@@ -228,6 +229,7 @@ void task(void*) {
         case Sound::Click: renderNotes(kClick); break;
         case Sound::Page: renderNotes(kPage); break;
         case Sound::Alert: renderNotes(kAlert); break;
+        case Sound::Error: renderNotes(kError); break;
         case Sound::Test: renderNotes(kTest); break;
       }
       writeSilence(20);  // vacia el DMA con ceros detras del ultimo tono
