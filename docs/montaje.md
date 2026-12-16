@@ -237,6 +237,10 @@ estaba la LCD:
 | 12 | P5 | Encoder 2 **DT** |
 | 13 | P6 | Encoder 2 **SW** |
 | 14 | P7 | Libre |
+
+> **Montaje final (16-dic-2026):** al soldarlos en la carcasa los encoders quedaron cruzados: el que hace de
+> **encoder 1** (volumen) está en P4-P6 y el **encoder 2** en P0-P2. El firmware ya lo tiene en cuenta
+> (`kPins` en `firmware/src/hw/Encoders.cpp`); la tabla de arriba es el cableado original del protoboard.
 | 3, 7–10, 15, 16 | — | **No conectar** (V0 es el potenciómetro de contraste; 15 y 16 son el backlight y P3) |
 
 Notas:

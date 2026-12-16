@@ -29,8 +29,21 @@ class LightSensor {
   float level() const { return _level; }
   bool isDark() const { return _dark; }
 
-  // Ultima tension suavizada, en mV. Diagnostico.
+  // Ultima tension suavizada, en mV, tal como la da el modulo. Diagnostico.
   float millivolts() const { return _mv; }
+  // La misma, compensada con la ganancia: la que usan el brillo y el tema.
+  float effectiveMillivolts() const { return _eff(_mv); }
+
+  // Compensacion de la carcasa (Ajustes): dentro de la caja al sensor le llega
+  // menos luz, y sin esto el brillo y el tema creen que es mas de noche de lo
+  // que es. `steps` en cuartos de octava: 0 = x1, +4 = x2, +8 = x4, -4 = x0,5.
+  // Se multiplica la luz POR ENCIMA del suelo del ADC (kDarkMv): tapado del
+  // todo sigue siendo oscuro.
+  // reseedTheme: fijar el tema ya, sin la espera de permanencia (al arrancar).
+  void setGain(int8_t steps, bool reseedTheme);
+  static constexpr int8_t kGainMin = -8;   // x0,25
+  static constexpr int8_t kGainMax = 16;   // x16
+  static float gainOf(int8_t steps);
 
  private:
   // Extremos de la escala logaritmica, en mV a la salida del modulo. Por
@@ -59,7 +72,9 @@ class LightSensor {
   static constexpr float kLevelStep = 0.02f;
 
   float _computeLevel(float mv) const;
+  float _eff(float mv) const { return mv <= kDarkMv ? mv : kDarkMv + (mv - kDarkMv) * _gain; }
 
+  float _gain = 1.0f;
   uint8_t _pin = 0;
   float _mv = 0.0f;
   float _level = 1.0f;

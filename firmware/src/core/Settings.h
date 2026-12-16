@@ -28,6 +28,15 @@ struct Config {
   uint8_t brightnessMax;
   uint8_t brightnessMin;
   uint8_t volume;  // altavoz, 0..100
+  // Compensacion del sensor de luz por la carcasa, en cuartos de octava
+  // (0 = x1, +4 = x2; ver LightSensor::setGain). Mueve a la vez el brillo y el
+  // tema automaticos. Va AL FINAL a proposito: los blobs de versiones
+  // anteriores son un prefijo de este y se migran.
+  int8_t lightGain;
+  // Brillo manual (Ajustes): con brightnessManual el sensor no manda y el
+  // panel va a brightnessManualPct (% percibido). Version 5.
+  bool brightnessManual;
+  uint8_t brightnessManualPct;
 };
 
 void begin();

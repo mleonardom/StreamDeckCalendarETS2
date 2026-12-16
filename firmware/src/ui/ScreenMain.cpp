@@ -21,7 +21,7 @@ void ScreenMain::begin(Canvas& c) {
 void ScreenMain::redrawAll(Canvas& c) {
   display::tft.fillScreen(theme::active().background);
 
-  _clock.markDirty();
+  _clock.markAllDirty();
   _day.markDirty();
   _climate.markDirty();
   _calendar.markDirty();

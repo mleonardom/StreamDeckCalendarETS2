@@ -22,7 +22,7 @@ cambia. El cableado está en [`../docs/hardware.md`](../docs/hardware.md).
 | 4 | Audio (ES8311 + altavoz) | **Verificado en la placa** |
 | 5 | Encoders KY-040 con el PCF8574 | **Verificado en la placa** |
 | 6 | Protocolo USB con la app + LittleFS (configuración e iconos) | **Verificado en la placa** con `tools/deckctl.py` |
-| — | App de Windows (C# / WPF, en `app/`) | Pendiente |
+| 7 | App de Windows (C# / WPF, en [`app/`](../app/README.md)): bandeja + editor visual | **Verificado en la placa** |
 
 ## Cambiar de pantalla
 
@@ -34,7 +34,8 @@ Lo decide [`src/ui/ModeManager.cpp`](src/ui/ModeManager.cpp):
 | El juego se pausa | Sigue en el tablero |
 | ETS2 cerrado o servidor caído durante 60 s | Vuelve a la pantalla **de la que vino**: calendario o deck |
 | **Botón físico, pulsación corta** | Calendario → Tablero → Deck → … Congela el automatismo hasta que el enlace cambie de verdad. **Sin servidor de ETS2 (o sin WiFi) se salta el tablero** |
-| **Botón físico, pulsación larga** (2 s) | Calendario: ir a hoy · Tablero: página siguiente · Deck: página raíz |
+| **Botón físico, pulsación larga** (2 s) | Abre **Ajustes** (brillo y volumen) encima de la pantalla actual. Ir a hoy, página siguiente del tablero o inicio de la Deck se hacen con los encoders |
+| Botón con Ajustes abierta (corta o larga) | Vuelve a la pantalla de antes |
 | Botón mantenido al arrancar | Portal de WiFiManager |
 
 El botón es un **pulsador físico** en GPIO14. En la pantalla no hay ningún control táctil para cambiar de pantalla.
@@ -66,7 +67,8 @@ El contrato con la app (órdenes, `deck.json`, iconos) está en
 
 ### `tools/deckctl.py`: app mínima
 
-Hace de app de Windows desde la línea de órdenes. Requiere `pip install hidapi pillow`.
+La app de verdad es la de [`app/`](../app/README.md). `deckctl.py` queda para pruebas y scripts desde la
+línea de órdenes, y puede usarse con la app abierta. Requiere `pip install hidapi pillow`.
 
 ```
 python tools/deckctl.py info                          # nombre, páginas, espacio libre
@@ -89,8 +91,11 @@ interrupción, como respaldo.
 
 | Encoder | Girar | Pulsar |
 |---|---|---|
-| 1 (P0-P2) | Volumen del PC | Silencio |
-| 2 (P4-P6) | Calendario: mes · Tablero: página · Deck: página | Calendario: hoy · Deck: página inicial |
+| 1 (P4-P6) | Volumen del PC | Silencio |
+| 2 (P0-P2) | Calendario: mes · Tablero: página · Deck: página | Calendario: hoy · Deck: página inicial |
+
+Al montarlos en la carcasa quedaron cruzados respecto al protoboard: el encoder 1 está en P4-P6 y el 2 en
+P0-P2. Se corrigió en `kPins` de [`src/hw/Encoders.cpp`](src/hw/Encoders.cpp), no en el cableado.
 
 En la Deck hacen lo que diga cada página de `deck.json` (por defecto, lo de la tabla); en las demás pantallas, siempre lo de la tabla.
 Verificado: 140 pasos sin pérdidas a giro lento y rápido, y /INT funcionando.
@@ -124,6 +129,31 @@ permanencia.
 **Calibrado el 15-dic-2026** con el sensor arriba y mirando al frente, en su posición final: lámpara ~330 mV,
 penumbra ~88 mV, tapado ~50 mV. Ese es el suelo del ADC del S3, que nunca da 0. Por debajo de 50 mV el brillo
 ya va al mínimo. La orden `l` imprime la lectura.
+
+### Ajustes: brillo y volumen a mano
+
+La pantalla de Ajustes ([`src/ui/SettingsScreen.cpp`](src/ui/SettingsScreen.cpp)) se abre manteniendo el
+botón 2 s. Tiene dos deslizadores, que se mueven con el dedo o con los encoders: el 1 el brillo (en
+MANUAL de 5 en 5; en AUTO, un cuarto de octava de sensibilidad por paso) y el 2 el volumen, de 5 en 5.
+
+- **Brillo, dos modos** con el selector **AUTO | MANUAL**. Cada modo recuerda su valor:
+  - **MANUAL:** el deslizador es el brillo (5-100 %) y el sensor no lo toca (`brightnessManual` y
+    `brightnessManualPct`). Hace falta cuando la luz del puesto no llega al sensor. Medido el 16-dic-2026:
+    dentro de la carcasa, con la luz del techo, leía 45-52 mV, lo mismo que tapado, y ninguna ganancia
+    saca señal del ruido.
+  - El **tema** no depende de este modo: se elige con su botón (automático, claro u oscuro). Si el sensor
+    no ve luz, el automático se queda en oscuro.
+- **AUTO = sensibilidad del sensor:**
+  - Dentro de la carcasa al TEMT6000 le llega menos luz, y el automático cree que es más de noche: el brillo
+    se queda bajo y el tema oscuro entra antes.
+  - El deslizador multiplica la luz medida **por encima del suelo del ADC** (×0,25 a ×16, en cuartos de
+    octava; `lightGain` en NVS). Con el sensor tapado sigue siendo oscuro.
+  - Mueve a la vez el brillo y el umbral del tema, y los dos siguen siendo automáticos.
+  - El chip **x1** (y la marca en la pista) vuelve al valor de fábrica.
+  - La orden `l` muestra la lectura cruda y la compensada.
+- **Volumen** del altavoz de la placa, de 0 a 100. Al soltar suena un clic de prueba.
+
+La configuración en NVS está en la versión 5. Las versiones 2 a 4 se migran sin perder nada.
 
 ## Compilar y grabar
 

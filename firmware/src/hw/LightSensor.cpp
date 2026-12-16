@@ -29,16 +29,33 @@ float LightSensor::_computeLevel(float mv) const {
   return logf(mv / kDarkMv) / logf(kBrightMv / kDarkMv);
 }
 
+float LightSensor::gainOf(int8_t steps) { return powf(2.0f, float(steps) / 4.0f); }
+
+void LightSensor::setGain(int8_t steps, bool reseedTheme) {
+  if (steps < kGainMin) steps = kGainMin;
+  if (steps > kGainMax) steps = kGainMax;
+  _gain = gainOf(steps);
+  _level = _computeLevel(_eff(_mv));
+  // _reportedLevel no se toca: el siguiente update() ve el salto y reajusta.
+  if (reseedTheme) {
+    _dark = _eff(_mv) < kDarkEnterMv;
+    _candidate = _dark;
+    _candidateSince = millis();
+    _reportedLevel = _level;
+  }
+}
+
 bool LightSensor::update() {
   _mv += kAlpha * (float(analogReadMilliVolts(_pin)) - _mv);
-  _level = _computeLevel(_mv);
+  const float mv = _eff(_mv);
+  _level = _computeLevel(mv);
 
   bool changed = false;
 
   // Tema: el candidato solo cambia al cruzar el umbral del lado contrario.
   bool want = _candidate;
-  if (_candidate && _mv > kDarkExitMv) want = false;
-  if (!_candidate && _mv < kDarkEnterMv) want = true;
+  if (_candidate && mv > kDarkExitMv) want = false;
+  if (!_candidate && mv < kDarkEnterMv) want = true;
   if (want != _candidate) {
     _candidate = want;
     _candidateSince = millis();

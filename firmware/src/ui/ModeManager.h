@@ -29,6 +29,7 @@ enum class AppMode : uint8_t {
   Calendar,   // calendario, reloj, clima, escenas
   Dashboard,  // tablero de camion
   Deck,       // botonera configurable
+  Settings,   // brillo y volumen; se abre manteniendo el boton y tapa a la que habia
 };
 
 const char* modeName(AppMode m);
@@ -47,6 +48,14 @@ class ModeManager {
   // hasta la siguiente transicion real del enlace. Sin servidor de ETS2 se
   // salta el tablero (ver dashboardAvailable).
   void cycle(LinkState link);
+
+  // Pulsacion larga del boton: abre Ajustes encima de la pantalla actual, o
+  // la cierra si ya estaba abierta. Congela el automatismo como cycle(), para
+  // poder ajustar el brillo a media partida sin que el tablero lo eche.
+  void toggleSettings();
+
+  // Cierra Ajustes y vuelve a la pantalla de la que se vino.
+  void closeSettings();
 
   // El tablero solo tiene sentido si el servidor de telemetria responde.
   static bool dashboardAvailable(LinkState l) {
@@ -75,6 +84,8 @@ class ModeManager {
   AppMode _mode = AppMode::Calendar;
   // Ultima pantalla que no era el tablero: a donde se vuelve al cerrar el juego.
   AppMode _home = AppMode::Calendar;
+  // Pantalla que tapaba Ajustes: a donde se vuelve al cerrarla.
+  AppMode _beforeSettings = AppMode::Calendar;
   bool _manual = false;
   LinkState _lastLink = LinkState::Boot;
   uint32_t _idleSince = 0;  // desde cuando no hay juego

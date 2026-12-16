@@ -5,6 +5,7 @@ const char* modeName(AppMode m) {
     case AppMode::Calendar: return "CALENDARIO";
     case AppMode::Dashboard: return "TABLERO";
     case AppMode::Deck: return "DECK";
+    case AppMode::Settings: return "AJUSTES";
   }
   return "?";
 }
@@ -23,13 +24,37 @@ void ModeManager::_set(AppMode m) {
   if (m != AppMode::Dashboard) _home = m;
 }
 
+void ModeManager::toggleSettings() {
+  if (_mode == AppMode::Settings) {
+    closeSettings();
+    return;
+  }
+  _beforeSettings = _mode;
+  _mode = AppMode::Settings;  // sin _set(): Ajustes no es un "hogar" al que volver
+  _manual = true;
+  Serial.println("[modo] -> AJUSTES");
+}
+
+void ModeManager::closeSettings() {
+  if (_mode != AppMode::Settings) return;
+  _mode = _beforeSettings;
+  Serial.printf("[modo] ajustes cerrados -> %s\n", modeName(_mode));
+}
+
 void ModeManager::cycle(LinkState link) {
+  // Con Ajustes abierta, el boton la cierra en vez de avanzar: se vuelve a
+  // donde se estaba, que es lo que se espera de un "atras".
+  if (_mode == AppMode::Settings) {
+    closeSettings();
+    return;
+  }
   switch (_mode) {
     case AppMode::Calendar:
       _set(dashboardAvailable(link) ? AppMode::Dashboard : AppMode::Deck);
       break;
     case AppMode::Dashboard: _set(AppMode::Deck); break;
     case AppMode::Deck: _set(AppMode::Calendar); break;
+    case AppMode::Settings: break;  // atendido arriba
   }
   _manual = true;
   Serial.printf("[modo] boton -> %s (automatismo en pausa)\n", modeName(_mode));

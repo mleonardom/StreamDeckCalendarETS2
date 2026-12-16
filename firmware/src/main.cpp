@@ -52,6 +52,7 @@
 #include "ui/DeckScreen.h"
 #include "ui/ModeManager.h"
 #include "ui/ScreenMain.h"
+#include "ui/SettingsScreen.h"
 #include "usb/HostLink.h"
 #include "usb/UsbHid.h"
 
@@ -83,6 +84,7 @@ namespace {
 ScreenMain screen;      // calendario
 Dashboard dashboard;    // tablero de ETS2
 DeckScreen deckScreen;        // botonera
+SettingsScreen settingsScreen;  // brillo y volumen
 ModeManager modes;
 KeyButton key;
 LightSensor lightSensor;
@@ -104,11 +106,63 @@ void heapReport(const char* when) {
 
 // Brillo segun la luz ambiente: interpola entre el minimo y el maximo
 // configurados con el nivel LOGARITMICO del TEMT6000.
-uint8_t targetBrightness() {
+uint8_t autoBrightness() {
   const auto& cfg = settings::config();
   const float lo = cfg.brightnessMin, hi = cfg.brightnessMax;
   const float pct = lo + (hi - lo) * lightSensor.level();
   return uint8_t(pct + 0.5f);
+}
+
+// En automatico, lo que se ajusta en Ajustes es la sensibilidad del sensor
+// (compensa la carcasa), que ya va dentro de level(). En manual, el sensor no
+// manda y el brillo es el que se eligio.
+uint8_t targetBrightness() {
+  const auto& cfg = settings::config();
+  return cfg.brightnessManual ? cfg.brightnessManualPct : autoBrightness();
+}
+
+bool brightnessManual() { return settings::config().brightnessManual; }
+
+void setBrightnessManual(bool manual) {
+  settings::mutableConfig().brightnessManual = manual;
+  settings::save();
+  Backlight::fadeTo(targetBrightness(), 300);
+  Serial.printf("[brillo] modo %s (%u%%)\n", manual ? "manual" : "automatico", targetBrightness());
+}
+
+uint8_t manualBrightness() { return settings::config().brightnessManualPct; }
+
+void setManualBrightness(uint8_t pct, bool save) {
+  settings::mutableConfig().brightnessManualPct = pct;
+  Backlight::fadeTo(targetBrightness(), 120);
+  if (save) {
+    settings::save();
+    Serial.printf("[brillo] manual %u%%\n", pct);
+  }
+}
+
+// Desde Ajustes: nueva compensacion del sensor. El brillo responde al
+// instante; el tema, en el siguiente slowPoll y con su espera de 4 s.
+void setLightGain(int8_t steps, bool save) {
+  settings::mutableConfig().lightGain = steps;
+  lightSensor.setGain(steps, false);
+  Backlight::fadeTo(targetBrightness(), 120);
+  if (save) {
+    settings::save();
+    Serial.printf("[luz] compensacion x%.2f: %.0f mV -> %.0f mV, brillo %u%%\n",
+                  LightSensor::gainOf(steps), lightSensor.millivolts(),
+                  lightSensor.effectiveMillivolts(), targetBrightness());
+  }
+}
+
+int8_t lightGain() { return settings::config().lightGain; }
+
+void enterMode(AppMode mode);
+
+void closeSettings() {
+  settingsScreen.flush();
+  modes.closeSettings();
+  enterMode(modes.mode());
 }
 
 // ---------------------------------------------------------------------------
@@ -130,6 +184,9 @@ void enterMode(AppMode mode) {
     case AppMode::Deck:
       deckScreen.redrawAll(canvas);
       break;
+    case AppMode::Settings:
+      settingsScreen.redrawAll(canvas);
+      break;
   }
 }
 
@@ -138,6 +195,7 @@ void enterMode(AppMode mode) {
 void redrawThemed() {
   if (modes.mode() == AppMode::Calendar) screen.redrawAll(canvas);
   if (modes.mode() == AppMode::Deck) deckScreen.redrawAll(canvas);
+  if (modes.mode() == AppMode::Settings) settingsScreen.redrawAll(canvas);
 }
 
 // ---------------------------------------------------------------------------
@@ -385,21 +443,23 @@ void handleNetEvent(const NetEvent& ev) {
 void onKeyEvent(KeyButton::Event ev) {
   if (ev == KeyButton::Event::None) return;
 
+  audio::play(audio::Sound::Page);
+  if (modes.mode() == AppMode::Settings) {
+    // Corta o larga: con Ajustes abierta, el boton es "volver".
+    closeSettings();
+    return;
+  }
   if (ev == KeyButton::Event::ShortPress) {
     // Calendario -> Tablero -> Deck. Congela el automatismo hasta que el
     // enlace cambie de verdad (ver ModeManager.h).
     modes.cycle(linkState);
-    audio::play(audio::Sound::Page);
-    enterMode(modes.mode());
-    return;
+  } else {
+    // Pulsacion larga: Ajustes, encima de la pantalla actual. Lo que hacia
+    // antes (ir a hoy, pagina siguiente, inicio de la Deck) ya lo hacen los
+    // encoders.
+    modes.toggleSettings();
   }
-
-  // Pulsacion larga: algo util dentro de la pantalla actual.
-  switch (modes.mode()) {
-    case AppMode::Calendar: screen.calendar().goToToday(); break;
-    case AppMode::Dashboard: dashboard.nextPage(); break;
-    case AppMode::Deck: deckScreen.goHome(); break;
-  }
+  enterMode(modes.mode());
 }
 
 // Encoders.
@@ -409,6 +469,10 @@ void onKeyEvent(KeyButton::Event ev) {
 //     silencio) y el 2 navega: calendario por meses (pulsar = hoy), tablero
 //     por paginas.
 void onEncoderEvent(const encoders::Event& ev) {
+  if (modes.mode() == AppMode::Settings) {
+    settingsScreen.onEncoder(ev.id, ev.steps, ev.pressed);
+    return;
+  }
   if (modes.mode() == AppMode::Deck) {
     deckScreen.onEncoder(ev.id, ev.steps, ev.pressed);
     return;
@@ -433,6 +497,7 @@ void onEncoderEvent(const encoders::Event& ev) {
       if (ev.steps < 0) dashboard.prevPage();
       break;
     case AppMode::Deck:  // atendido arriba
+    case AppMode::Settings:
       break;
   }
 }
@@ -481,8 +546,9 @@ void onSerialCommand(int ch) {
       break;
     }
     case 'l':
-      Serial.printf("[luz] %.0f mV | nivel %.2f | %s | brillo objetivo %u%%\n",
-                    lightSensor.millivolts(), lightSensor.level(),
+      Serial.printf("[luz] %.0f mV (x%.2f = %.0f mV) | nivel %.2f | %s | brillo %u%%\n",
+                    lightSensor.millivolts(), LightSensor::gainOf(settings::config().lightGain),
+                    lightSensor.effectiveMillivolts(), lightSensor.level(),
                     lightSensor.isDark() ? "oscuro" : "claro", targetBrightness());
       break;
     case 'a':
@@ -577,6 +643,7 @@ void setup() {
 
   BOOT_MARK("settings");
   settings::begin();
+  lightSensor.setGain(settings::config().lightGain, true);
   BOOT_MARK("audio");
   audio::begin(settings::config().volume);
   BOOT_MARK("encoders");
@@ -643,6 +710,9 @@ void setup() {
   storage::begin();
   deck::load();
   deckScreen.begin(canvas);
+  settingsScreen.begin({targetBrightness, lightGain, setLightGain, brightnessManual,
+                        setBrightnessManual, manualBrightness, setManualBrightness,
+                        closeSettings});
 
   modes.begin(linkState == LinkState::Driving || linkState == LinkState::Paused);
   BOOT_MARK("primer pintado");
@@ -688,6 +758,11 @@ void loop() {
       case AppMode::Deck:
         if (s.event == touch::Event::Down) deckScreen.onTouchDown(s.x, s.y);
         if (s.event == touch::Event::Up) deckScreen.onTouchUp();
+        break;
+      case AppMode::Settings:
+        if (s.event == touch::Event::Down) settingsScreen.onTouchDown(s.x, s.y);
+        if (s.event == touch::Event::Move) settingsScreen.onTouchMove(s.x, s.y);
+        if (s.event == touch::Event::Up) settingsScreen.onTouchUp();
         break;
     }
   }
@@ -736,7 +811,11 @@ void loop() {
   }
 
   // El gestor decide con el enlace; si cambia, la pantalla entera es del otro.
-  if (modes.tick(linkState, now)) enterMode(modes.mode());
+  const bool wasSettings = modes.mode() == AppMode::Settings;
+  if (modes.tick(linkState, now)) {
+    if (wasSettings) settingsScreen.flush();  // el juego echo a Ajustes: no perder lo girado
+    enterMode(modes.mode());
+  }
 
   // Solo tickea la pantalla visible. Las otras conservan su estado y se
   // repintan enteras cuando les toque salir.
@@ -744,6 +823,7 @@ void loop() {
     case AppMode::Dashboard: dashboard.tick(canvas, telemetry, linkState, now); break;
     case AppMode::Calendar: screen.tick(canvas); break;
     case AppMode::Deck: deckScreen.tick(canvas); break;
+    case AppMode::Settings: settingsScreen.tick(canvas); break;
   }
 
   delay(2);

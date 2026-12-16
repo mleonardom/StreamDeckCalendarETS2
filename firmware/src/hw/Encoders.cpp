@@ -10,7 +10,9 @@ namespace {
 struct PinMap {
   uint8_t clk, dt, sw;
 };
-constexpr PinMap kPins[kCount] = {{0, 1, 2}, {4, 5, 6}};
+// El encoder 1 (volumen) esta en P4-P6 y el 2 en P0-P2: al soldarlos en la
+// carcasa quedaron cruzados respecto al protoboard, y se corrigio aqui (16-dic-2026).
+constexpr PinMap kPins[kCount] = {{4, 5, 6}, {0, 1, 2}};
 
 // Si un encoder gira al reves de lo esperado (horario = +1), se invierte aqui.
 constexpr bool kInvert[kCount] = {false, false};

@@ -15,6 +15,15 @@ class ClockWidget : public Widget {
   void render(Canvas& c) override;
   void renderPressState(Canvas& c) override;
 
+  // Repintado completo (la pantalla se acaba de borrar). No basta markDirty():
+  // si en el mismo tick pasa un segundo, _sub queda en kSeconds, render() pinta
+  // solo los segundos y la hora se queda del color del fondo (negra en el tema
+  // oscuro). Pasaba al volver al calendario y al cambiar de tema.
+  void markAllDirty() {
+    _sub = kAll;
+    markDirty();
+  }
+
   // Marca sucio solo lo que cambio. Devuelve true si hay algo que repintar.
   bool update(bool hourChanged, bool minuteChanged, bool secondChanged);
 
