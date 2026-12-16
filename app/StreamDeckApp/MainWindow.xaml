@@ -1,7 +1,7 @@
 ﻿<Window x:Class="StreamDeckApp.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="StreamDeck" Height="520" Width="720" MinHeight="360" MinWidth="520"
+        Title="StreamDeck" Icon="/Assets/StreamDeck.ico" Height="520" Width="720" MinHeight="360" MinWidth="520"
         WindowStartupLocation="CenterScreen">
     <Grid Margin="16">
         <Grid.RowDefinitions>

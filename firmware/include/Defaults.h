@@ -61,9 +61,12 @@ constexpr uint16_t kSceneTimerMaxSec = 3600;
 
 constexpr uint32_t kSensorIntervalMs = 30000;
 // Extremos del brillo automatico (TEMT6000), en brillo PERCIBIDO. 8% quedaba
-// demasiado oscuro con la curva cuadratica de Backlight; 15% se lee a oscuras.
+// demasiado oscuro con la curva cuadratica de Backlight, y 15% tambien en la
+// carcasa con el cuarto a oscuras (16-dic-2026).
 constexpr uint8_t kBrightnessMax = 100;
-constexpr uint8_t kBrightnessMin = 15;  // brillo percibido; con la curva cuadratica = 2,3% de PWM
+// Minimo con la barra de AUTO en x1; la barra lo mueve (ver autoBrightness()).
+// Brillo percibido; con la curva cuadratica, 25 % = 6,3 % de PWM.
+constexpr uint8_t kBrightnessMin = 25;
 
 // Volumen del altavoz en % (0 = mudo). 50% = -20 dB en el DAC del ES8311.
 constexpr uint8_t kVolume = 50;

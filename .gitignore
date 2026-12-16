@@ -19,3 +19,4 @@ app/Logs/
 *.user
 # Las imágenes de la app sí se versionan (las capturas de trabajo no).
 !app/**/*.png
+app/publish/

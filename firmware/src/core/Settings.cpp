@@ -20,7 +20,10 @@ constexpr const char* kKeyConfig = "config";
 // otra cosa).
 // 5: brillo manual (brightnessManual, brightnessManualPct) al final. La 4 se
 // migra conservando lightGain.
-constexpr uint32_t kBlobVersion = 5;
+// 6: mismo formato; solo cambia el valor por defecto de brightnessMin (15 ->
+// 25), que pasa a ser el minimo con la barra de AUTO en x1. La 5 se migra
+// entera menos ese campo.
+constexpr uint32_t kBlobVersion = 6;
 
 struct ConfigBlob {
   uint32_t version;
@@ -53,7 +56,7 @@ void applyDefaults() {
   g_config.brightnessManualPct = 80;
 }
 
-// Lee el blob guardado. Acepta la version actual y las 2 a 4.
+// Lee el blob guardado. Acepta la version actual y las 2 a 5.
 bool loadBlob(Preferences& prefs) {
   uint8_t raw[sizeof(ConfigBlob) + 16] = {};
   const size_t len = prefs.getBytesLength(kKeyConfig);
@@ -70,10 +73,12 @@ bool loadBlob(Preferences& prefs) {
   if (version >= 2 && version < kBlobVersion && len > kAt) {
     // Solo la parte comun; lo nuevo se queda con su valor por defecto. La 3
     // tenia en el sitio de lightGain un campo con otro significado: fuera.
-    const size_t common = version == 4 ? offsetof(Config, brightnessManual)
-                                       : offsetof(Config, lightGain);
+    const size_t common = version == 5   ? sizeof(Config)
+                          : version == 4 ? offsetof(Config, brightnessManual)
+                                         : offsetof(Config, lightGain);
     const size_t n = min(len - kAt, common);
     memcpy(&g_config, raw + kAt, n);
+    g_config.brightnessMin = defaults::kBrightnessMin;
     Serial.printf("[settings] configuracion v%u migrada a v%u\n", unsigned(version),
                   unsigned(kBlobVersion));
     return true;

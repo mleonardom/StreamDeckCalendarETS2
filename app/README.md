@@ -20,6 +20,25 @@ App de bandeja en C# / WPF (.NET 11) que habla con la placa por el canal HID ven
 Sustituye a `python tools/deckctl.py listen --run`. No hace falta cerrar la app para usar `deckctl.py`: los
 dos pueden tener la placa abierta a la vez.
 
+## Instalar
+
+```
+powershell -ExecutionPolicy Bypass -File app\install.ps1              # instalar o actualizar
+powershell -ExecutionPolicy Bypass -File app\install.ps1 -AutoStart   # y arrancar con Windows
+powershell -ExecutionPolicy Bypass -File app\install.ps1 -Uninstall   # quitarla
+```
+
+- **Qué hace:**
+  - Compila en Release, autocontenida: lleva .NET dentro y funciona en un PC sin el runtime; unos 160 MB.
+  - La instala en `%LOCALAPPDATA%\Programs\StreamDeck`, sin permisos de administrador.
+  - Crea el acceso directo **StreamDeck** en el menú Inicio.
+  - Si el arranque con Windows ya estaba activado, lo apunta al exe instalado.
+  - Arranca la app.
+- **Actualizar** es volver a ejecutarlo: cierra la app abierta y sustituye la carpeta entera.
+- **No va en un solo archivo:** con `PublishSingleFile`, WPF revienta al arrancar
+  (`BadImageFormatException` en `DirectWriteForwarder.dll`, que es C++/CLI y no se carga desde el paquete).
+- **Lo que no toca:** la configuración de la Deck y los iconos viven en la placa. Desinstalar no los toca.
+
 ## Compilar
 
 Requisitos: Visual Studio 2026 (carga de trabajo «Desarrollo de escritorio de .NET») o el SDK de .NET 11.

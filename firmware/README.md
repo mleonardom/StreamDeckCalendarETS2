@@ -121,7 +121,9 @@ Los sonidos se **sintetizan** al vuelo (tonos con envolvente a 16 kHz), sin arch
 
 El TEMT6000 da una tensión proporcional a la luz (~5 mV/lux). [`src/hw/LightSensor.cpp`](src/hw/LightSensor.cpp)
 la suaviza (~2 s) y la pasa a una escala **logarítmica** de 0 a 1. Con ese valor, el brillo se interpola entre
-`brightnessMin` (15 %) y `brightnessMax` (100 %). Los porcentajes son **brillo percibido**:
+`brightnessMin` (25 %) y `brightnessMax` (100 %). La barra de AUTO en Ajustes mueve también ese mínimo, 2,5 puntos
+por paso: de 5 % (abajo) a 65 % (arriba). Sin esto, con el cuarto a oscuras el sensor está en su suelo y la barra
+no cambiaba nada. Los porcentajes son **brillo percibido**:
 `Backlight` los eleva al cuadrado antes del PWM; con PWM lineal el cambio apenas se notaba. El tema automático
 usa la misma lectura, con dos umbrales (oscuro por debajo de 130 mV, claro por encima de 180 mV) y 4 s de
 permanencia.

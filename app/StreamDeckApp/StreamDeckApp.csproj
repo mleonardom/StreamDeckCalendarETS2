@@ -10,10 +10,28 @@
     <UseWindowsForms>true</UseWindowsForms>
     <AssemblyName>StreamDeck</AssemblyName>
     <Product>StreamDeck</Product>
-    <Version>0.1.0</Version>
+    <Version>1.0.0</Version>
+    <ApplicationIcon>Assets\StreamDeck.ico</ApplicationIcon>
+    <Company>StreamDeck</Company>
+    <Description>App de bandeja y editor de la Deck de DeskScreen02</Description>
     <!-- ThemeMode (tema Fluent de WPF) aún lleva la marca de experimental. -->
     <NoWarn>$(NoWarn);WPF0001</NoWarn>
   </PropertyGroup>
+
+  <!-- Publicacion (install.ps1): autocontenida (lleva .NET dentro), para no depender de que el PC
+       tenga el runtime. En una CARPETA y no en un solo archivo: con PublishSingleFile, WPF revienta
+       al arrancar (BadImageFormatException en DirectWriteForwarder.dll, que es C++/CLI y no se
+       puede cargar desde el paquete). Se instala en su carpeta de todos modos. -->
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <DebugType>none</DebugType>
+    <SatelliteResourceLanguages>es</SatelliteResourceLanguages>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Resource Include="Assets\StreamDeck.ico" />
+  </ItemGroup>
 
   <ItemGroup>
     <!-- WPF y WinForms juntos: que no choquen Application, MessageBox, Color... -->

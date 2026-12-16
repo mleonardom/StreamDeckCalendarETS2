@@ -106,9 +106,17 @@ void heapReport(const char* when) {
 
 // Brillo segun la luz ambiente: interpola entre el minimo y el maximo
 // configurados con el nivel LOGARITMICO del TEMT6000.
+//
+// La barra de AUTO (lightGain) mueve tambien el MINIMO, 2,5 puntos por paso:
+// con el cuarto a oscuras el sensor esta en su suelo, la ganancia no tiene
+// nada que multiplicar, y sin esto la barra no cambiaba nada. Con -8..16
+// pasos y brightnessMin = 25: de 5 % (abajo) a 65 % (arriba).
+constexpr float kMinPerGainStep = 2.5f;
+
 uint8_t autoBrightness() {
   const auto& cfg = settings::config();
-  const float lo = cfg.brightnessMin, hi = cfg.brightnessMax;
+  const float hi = cfg.brightnessMax;
+  const float lo = constrain(cfg.brightnessMin + kMinPerGainStep * cfg.lightGain, 5.0f, hi);
   const float pct = lo + (hi - lo) * lightSensor.level();
   return uint8_t(pct + 0.5f);
 }
