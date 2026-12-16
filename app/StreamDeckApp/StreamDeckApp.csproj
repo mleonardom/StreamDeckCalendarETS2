@@ -1,0 +1,35 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net11.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <!-- Solo para el icono de la bandeja (NotifyIcon). -->
+    <UseWindowsForms>true</UseWindowsForms>
+    <AssemblyName>StreamDeck</AssemblyName>
+    <Product>StreamDeck</Product>
+    <Version>0.1.0</Version>
+    <!-- ThemeMode (tema Fluent de WPF) aún lleva la marca de experimental. -->
+    <NoWarn>$(NoWarn);WPF0001</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- WPF y WinForms juntos: que no choquen Application, MessageBox, Color... -->
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- La configuración embebida del firmware: una sola fuente de verdad (el editor la abre si la
+         placa no tiene /deck.json). -->
+    <EmbeddedResource Include="..\..\firmware\src\deck\DeckDefault.h" LogicalName="DeckDefault.h" Link="Editor\DeckDefault.h" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="HidSharp" Version="2.6.4" />
+    <PackageReference Include="System.IO.Hashing" Version="11.0.1" />
+  </ItemGroup>
+
+</Project>

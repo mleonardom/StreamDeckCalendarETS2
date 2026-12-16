@@ -10,3 +10,12 @@ firmware/include/secrets.h
 
 # Capturas de pantalla de trabajo
 *.png
+
+# App de Windows (Visual Studio / dotnet)
+app/**/bin/
+app/**/obj/
+app/.vs/
+app/Logs/
+*.user
+# Las imágenes de la app sí se versionan (las capturas de trabajo no).
+!app/**/*.png
