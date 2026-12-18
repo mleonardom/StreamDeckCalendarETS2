@@ -65,6 +65,7 @@ public partial class EditorWindow : Window
 
     protected override void OnClosed(EventArgs e)
     {
+        StopCapture();
         Observable.AnyChanged -= OnModelChanged;
         KeyModel.IconResolver = null;
         base.OnClosed(e);
@@ -512,22 +513,71 @@ public partial class EditorWindow : Window
 
     // ================================================================== atajos de teclado
 
-    void CaptureBox_GotFocus(object sender, KeyboardFocusChangedEventArgs e) => CaptureBox.Text = "Pulsa la combinación…";
+    // Mientras el cuadro tiene el foco, un gancho de teclado (KeyCapture) se queda las teclas antes que
+    // Windows: si no, Win+Mayús+S abriría el recorte en vez de guardarse. Con el gancho, los
+    // modificadores se siguen a mano, porque Windows no llega a verlos pulsados.
+    KeyCapture? _capture;
+    readonly HashSet<string> _heldMods = [];
 
-    void CaptureBox_LostFocus(object sender, KeyboardFocusChangedEventArgs e) => UpdateActionPanels();
+    void CaptureBox_GotFocus(object sender, KeyboardFocusChangedEventArgs e)
+    {
+        CaptureBox.Text = "Pulsa la combinación…";
+        _heldMods.Clear();
+        _capture ??= KeyCapture.TryStart(OnHookKey, () => IsActive && CaptureBox.IsKeyboardFocused);
+    }
 
+    void CaptureBox_LostFocus(object sender, KeyboardFocusChangedEventArgs e)
+    {
+        StopCapture();
+        UpdateActionPanels();
+    }
+
+    void StopCapture()
+    {
+        _capture?.Dispose();
+        _capture = null;
+        _heldMods.Clear();
+    }
+
+    bool OnHookKey(Key key, bool down)
+    {
+        if (_action is null) return false;
+        if (Names.ModifierName(key) is { } mod)
+        {
+            if (down) _heldMods.Add(mod); else _heldMods.Remove(mod);
+        }
+        if (down) Capture(key, OrderedMods(_heldMods.Contains));
+        return true;
+    }
+
+    // Sin gancho (si Windows lo negara) queda la captura de WPF, que no ve los atajos del sistema.
     void CaptureBox_PreviewKeyDown(object sender, KeyEventArgs e)
     {
         if (_action is null) return;
         e.Handled = true;
+        if (_capture is not null) return;
         var key = e.Key switch { Key.System => e.SystemKey, Key.ImeProcessed => e.ImeProcessedKey, _ => e.Key };
-        var mods = new List<string>();
         var m = Keyboard.Modifiers;
-        if (m.HasFlag(ModifierKeys.Control)) mods.Add("ctrl");
-        if (m.HasFlag(ModifierKeys.Shift)) mods.Add("shift");
-        if (m.HasFlag(ModifierKeys.Alt)) mods.Add("alt");
-        if (m.HasFlag(ModifierKeys.Windows) || WinCheck.IsChecked == true) mods.Add("win");
+        Capture(key, OrderedMods(mod => mod switch
+        {
+            "ctrl" => m.HasFlag(ModifierKeys.Control),
+            "shift" => m.HasFlag(ModifierKeys.Shift),
+            "alt" => m.HasFlag(ModifierKeys.Alt),
+            _ => m.HasFlag(ModifierKeys.Windows),
+        }));
+    }
 
+    List<string> OrderedMods(Func<string, bool> held)
+    {
+        var mods = new List<string>();
+        foreach (var mod in new[] { "ctrl", "shift", "alt", "win" })
+            if (held(mod) || (mod == "win" && WinCheck.IsChecked == true)) mods.Add(mod);
+        return mods;
+    }
+
+    void Capture(Key key, List<string> mods)
+    {
+        if (_action is null) return;
         if (Names.IsModifier(key))
         {
             CaptureBox.Text = mods.Count > 0 ? Names.PrettyHotkey(string.Join("+", mods)) + "+…" : "Pulsa la combinación…";
@@ -666,7 +716,8 @@ public partial class EditorWindow : Window
         return null;
     }
 
-    bool ImportIconFor(KeyModel key, string file)
+    /// <param name="nameHint">Nombre para el icono cuando la ruta no da uno (p. ej. shell:AppsFolder\…).</param>
+    bool ImportIconFor(KeyModel key, string file, string? nameHint = null)
     {
         try
         {
@@ -675,7 +726,10 @@ public partial class EditorWindow : Window
             var name = _icons.FindSame(blob);
             if (name is null)
             {
-                var baseName = Uri.TryCreate(file, UriKind.Absolute, out var u) && !u.IsFile ? u.Host : Path.GetFileName(file);
+                var baseName = !string.IsNullOrWhiteSpace(nameHint) ? nameHint
+                    : Uri.TryCreate(file, UriKind.Absolute, out var u) && !u.IsFile
+                        ? (u.Host.Length > 0 ? u.Host : key.Label.Length > 0 ? key.Label : "app")
+                        : Path.GetFileName(file);
                 name = _icons.FreeName(baseName);
                 _icons.Add(name, blob);
             }
@@ -779,7 +833,7 @@ public partial class EditorWindow : Window
             if (!IconImaging.IsImageFile(file) && target.Action.Kind == ActionKind.None)
             {
                 target.Action.Kind = ActionKind.Launch;
-                target.Action.Path = file;
+                SetLaunchTarget(target.Action, file);
                 if (target.Label.Length == 0)
                     target.Label = Truncate(Path.GetFileNameWithoutExtension(file), DeckModel.MaxLabelBytes);
             }
@@ -800,9 +854,44 @@ public partial class EditorWindow : Window
             DereferenceLinks = false,
         };
         if (dlg.ShowDialog(this) != true) return;
-        _action.Path = dlg.FileName;
+        SetLaunchTarget(_action, dlg.FileName);
         if (_key is not null && _key.Label.Length == 0)
             _key.Label = Truncate(Path.GetFileNameWithoutExtension(dlg.FileName), DeckModel.MaxLabelBytes);
+    }
+
+    /// <summary>
+    /// Pone el archivo en la acción. Si es un acceso directo, guarda su DESTINO (y sus argumentos):
+    /// así borrar el acceso del escritorio no rompe la tecla. Si no se puede leer (apps de la Store,
+    /// algunos de Office), se guarda el acceso tal cual y se avisa.
+    /// </summary>
+    void SetLaunchTarget(ActionModel action, string file)
+    {
+        if (Shortcuts.IsShortcut(file))
+        {
+            if (Shortcuts.Resolve(file) is { } t)
+            {
+                action.Path = t.Path;
+                action.Args = t.Args;
+                Status($"Acceso directo leído: la tecla abre «{t.Path}», no el acceso.");
+                return;
+            }
+            Status("Este acceso directo no apunta a un archivo normal: se guarda tal cual, no lo borres. " +
+                   "Para apps de la Store, mejor «Elegir app…».");
+        }
+        action.Path = file;
+        action.Args = "";
+    }
+
+    void PickApp_Click(object sender, RoutedEventArgs e)
+    {
+        if (_action is null) return;
+        var dlg = new AppPickerWindow { Owner = this };
+        if (dlg.ShowDialog() != true || dlg.Selected is not { } app) return;
+        _action.Path = app.LaunchPath;
+        _action.Args = "";
+        if (_key is null) return;
+        if (_key.Label.Length == 0) _key.Label = Truncate(app.Name, DeckModel.MaxLabelBytes);
+        ImportIconFor(_key, app.ShellPath, app.Name);
     }
 
     static string Truncate(string s, int maxBytes)

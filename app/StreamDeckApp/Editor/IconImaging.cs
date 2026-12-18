@@ -132,7 +132,8 @@ public static class IconImaging
 
     const int SiigbfBiggerSizeOk = 0x1, SiigbfIconOnly = 0x4;
 
-    static BitmapSource ShellIcon(string path, int size)
+    /// <summary>Icono de Windows de un archivo, carpeta o elemento del shell (p. ej. shell:AppsFolder\…).</summary>
+    public static BitmapSource ShellIcon(string path, int size)
     {
         SHCreateItemFromParsingName(path, IntPtr.Zero, typeof(IShellItemImageFactory).GUID, out var factory);
         try

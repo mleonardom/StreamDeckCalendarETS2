@@ -72,7 +72,17 @@ incrustado en el exe).
   al mover o borrar.
 - **Teclas:** rótulo, segunda línea, color e icono, y la acción con su editor propio:
   - Atajo de teclado: se captura pulsándolo, por posición física (teclado US, como lo manda la placa).
-  - Multimedia, página, MQTT, abrir o escribir texto.
+    Mientras el cuadro de captura tiene el foco, un gancho de teclado se queda las teclas antes que Windows,
+    así que también se capturan las del sistema (Win+Mayús+S, Win+E…). No se pueden capturar
+    Ctrl+Alt+Supr ni Win+L.
+  - Abrir:
+    - **Elegir app…** lista las apps del menú Inicio (shell:AppsFolder), incluidas las de la Store,
+      Office y los juegos de Steam. Pone la ruta `shell:AppsFolder\<AppID>`, el rótulo y el icono, y no
+      depende de ningún acceso directo.
+    - Un **acceso directo** (`.lnk` o `.url`) soltado o elegido se lee y se guarda su **destino**, así que
+      borrarlo del escritorio no rompe la tecla. Los que no apuntan a un archivo normal (Store, algunos de
+      Office) se guardan tal cual, con un aviso.
+  - Multimedia, página, MQTT o escribir texto.
 - **Encoders:** las 3 entradas de cada uno, por página. «Por defecto» deja la acción del firmware.
 - **Iconos:**
   - Se importan de una imagen (PNG, JPG, ICO…) o del icono de un programa, acceso directo o

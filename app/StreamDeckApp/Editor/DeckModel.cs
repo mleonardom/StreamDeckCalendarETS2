@@ -51,6 +51,14 @@ public sealed class ActionModel : Observable
     {
         path = path.Trim().Trim('"');
         if (Uri.TryCreate(path, UriKind.Absolute, out var u) && u.Scheme is "http" or "https") return u.Host;
+        // shell:AppsFolder\Microsoft.WindowsCalculator_8wekyb3d8bbwe!App -> «Microsoft.WindowsCalculator»
+        const string apps = @"shell:AppsFolder\";
+        if (path.StartsWith(apps, StringComparison.OrdinalIgnoreCase))
+        {
+            var id = path[apps.Length..];
+            int cut = id.IndexOfAny(['_', '!']);
+            return "la app " + (cut > 0 ? id[..cut] : System.IO.Path.GetFileName(id));
+        }
         var name = System.IO.Path.GetFileName(path.TrimEnd('/', '\\'));
         return name.Length > 0 ? name : path;
     }

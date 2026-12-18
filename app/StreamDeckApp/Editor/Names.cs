@@ -155,6 +155,16 @@ public static class Names
         };
     }
 
+    /// <summary>Nombre de firmware del modificador, o null si la tecla no lo es.</summary>
+    public static string? ModifierName(Key k) => k switch
+    {
+        Key.LeftCtrl or Key.RightCtrl => "ctrl",
+        Key.LeftShift or Key.RightShift => "shift",
+        Key.LeftAlt or Key.RightAlt => "alt",
+        Key.LWin or Key.RWin => "win",
+        _ => null,
+    };
+
     public static bool IsModifier(Key k) => k is Key.LeftCtrl or Key.RightCtrl or Key.LeftShift or Key.RightShift
         or Key.LeftAlt or Key.RightAlt or Key.LWin or Key.RWin or Key.System;
 }

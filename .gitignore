@@ -20,3 +20,6 @@ app/Logs/
 # Las imágenes de la app sí se versionan (las capturas de trabajo no).
 !app/**/*.png
 app/publish/
+
+# Iconos de terceros (p. ej. de WoW, de Blizzard): solo para uso local, no se publican
+iconos/
