@@ -36,7 +36,7 @@ bool update() {
   const bool wasValid = g_valid;
 
   g_lastEpoch = epoch;
-  localtime_r(&epoch, &g_now);  // el UNICO localtime del sistema
+  localtime_r(&epoch, &g_now);  // el unico localtime, con el de peek()
 
   g_valid = epoch >= kPlausibleEpoch;
   if (!g_valid) return false;
@@ -56,5 +56,18 @@ bool hourChanged() { return g_hour; }
 bool dayChanged() { return g_day; }
 bool isValid() { return g_valid; }
 const struct tm& now() { return g_now; }
+
+bool peek(struct tm* out) {
+  static time_t last = 0;
+  static struct tm cached = {};
+  const time_t epoch = time(nullptr);
+  if (epoch < kPlausibleEpoch) return false;
+  if (epoch != last) {  // se llama en cada vuelta del bucle: convertir 1 vez/s
+    last = epoch;
+    localtime_r(&epoch, &cached);
+  }
+  *out = cached;
+  return true;
+}
 
 }  // namespace timeservice

@@ -59,8 +59,11 @@ PSRAM.
 - **Las ejecuta la app:** `launch` (programas, documentos o URLs) y `text`. La placa le manda un aviso con la
   página y la tecla. Sin la app conectada, esas teclas suenan a error.
 
-**Franja inferior:** nombre de la página, un punto por página, y dos etiquetas: **USB** (teclado enumerado) y
-**APP** (app conectada).
+**Franja inferior:**
+- **Izquierda:** nombre de la página y un punto por página. Si los puntos no caben tras el nombre, pone «3/20».
+- **Centro:** la **hora** (HH:MM, en 12 o 24 h según el ajuste del calendario), para verla de un vistazo
+  también desde la Deck.
+- **Derecha:** dos etiquetas, **USB** (teclado enumerado) y **APP** (app conectada).
 
 El contrato con la app (órdenes, `deck.json`, iconos) está en
 [`docs/protocolo-usb.md`](../docs/protocolo-usb.md).

@@ -33,6 +33,12 @@ bool isValid();
 
 const struct tm& now();
 
+// Hora actual sin pasar por update(): no gasta los avisos de cambio, que son
+// del calendario. Para las pantallas que se ven mientras el no corre (la Deck):
+// si llamaran a update(), al volver el calendario no sabria que cambio el dia.
+// False si aun no hay hora.
+bool peek(struct tm* out);
+
 inline uint8_t hours() { return now().tm_hour; }
 inline uint8_t minutes() { return now().tm_min; }
 inline uint8_t seconds() { return now().tm_sec; }

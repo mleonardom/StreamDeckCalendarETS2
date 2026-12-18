@@ -54,6 +54,8 @@ class DeckScreen {
   void _runPage(uint16_t code);
   void _renderKey(Canvas& c, uint8_t i);
   void _renderBar(Canvas& c);
+  void _renderClock(Canvas& c);
+  static int16_t _clockKey();
 
   uint8_t _page = 0;
   int8_t _pressed = kNone;
@@ -64,4 +66,6 @@ class DeckScreen {
   bool _dirtyBar = false;
   bool _usbShown = false;  // estado del USB que muestra la franja
   bool _appShown = false;  // idem, de la app
+  // Hora que muestra la franja (ver _clockKey()); se repinta al cambiar.
+  int16_t _clockShown = -2;
 };

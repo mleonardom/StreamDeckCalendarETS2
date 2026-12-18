@@ -2,7 +2,9 @@
 
 #include "core/Display.h"
 #include "core/Fonts.h"
+#include "core/Settings.h"
 #include "core/Theme.h"
+#include "model/TimeService.h"
 #include "deck/Actions.h"
 #include "deck/IconCache.h"
 #include "hw/Audio.h"
@@ -44,9 +46,20 @@ void DeckScreen::tick(Canvas& c) {
     _dirtyKeys = 0;
   }
   if (_dirtyBar) {
-    _renderBar(c);
+    _renderBar(c);  // incluye el reloj
     _dirtyBar = false;
+  } else if (_clockKey() != _clockShown) {
+    _renderClock(c);
   }
+}
+
+// Lo que cambia lo que se ve del reloj: hora, minuto y formato. -1 sin hora.
+int16_t DeckScreen::_clockKey() {
+  // peek() y no hours()/minutes(): esos solo avanzan con el calendario a la vista.
+  struct tm now;
+  if (!timeservice::peek(&now)) return -1;
+  const int16_t hm = now.tm_hour * 60 + now.tm_min;
+  return settings::config().ampm ? int16_t(hm + 2000) : hm;
 }
 
 int8_t DeckScreen::_hit(int16_t x, int16_t y) const {
@@ -253,15 +266,68 @@ void drawChip(TFT_eSprite& r, int16_t x, int16_t cy, const char* text, bool on, 
 
 }  // namespace
 
+namespace {
+constexpr int16_t kZoneW = layout::kScreenW / 3;  // 160
+constexpr int16_t kBarCy = ld::kBarH / 2 + 1;
+}  // namespace
+
+// Centro de la franja: la hora, para verla de un vistazo como en el calendario
+// (el usuario la buscaba ahi por costumbre). Sin segundos: cambiaria cada
+// segundo un sprite entero para un dato que aqui no hace falta.
+void DeckScreen::_renderClock(Canvas& c) {
+  const Theme& t = theme::active();
+  _clockShown = _clockKey();
+
+  char hm[8];
+  const char* suffix = nullptr;
+  if (_clockShown < 0) {
+    strcpy(hm, "--:--");
+  } else {
+    const int hm24 = _clockShown % 2000;  // sin la marca de 12 h
+    int h = hm24 / 60;
+    if (settings::config().ampm) {
+      suffix = h >= 12 ? "PM" : "AM";
+      if (h == 0) h = 12;
+      else if (h > 12) h -= 12;
+    }
+    snprintf(hm, sizeof(hm), "%d:%02d", h, hm24 % 60);
+  }
+
+  TFT_eSprite& r = c.open(kZoneW, ld::kBarY, kZoneW, ld::kBarH, t.background);
+  r.drawFastHLine(0, 0, kZoneW, t.calendarLine);
+
+  // Hora en 24 px y, en formato 12 h, AM/PM pequeno detras: el conjunto
+  // centrado. ML_DATUM con la correccion de linea base, como el resto.
+  c.setFont(fonts::Header24);
+  const int16_t hmW = r.textWidth(hm);
+  int16_t sufW = 0;
+  if (suffix != nullptr) {
+    c.setFont(fonts::Tiny8);
+    sufW = r.textWidth(suffix) + 4;
+    c.setFont(fonts::Header24);
+  }
+  const int16_t x = (kZoneW - hmW - sufW) / 2;
+  r.setTextDatum(ML_DATUM);
+  r.setTextColor(t.clockForeground, t.background);
+  r.drawString(hm, x, kBarCy - fonts::Header24.baselineFix);
+  if (suffix != nullptr) {
+    c.setFont(fonts::Tiny8);
+    r.setTextColor(t.secondaryForeground, t.background);
+    r.drawString(suffix, x + hmW + 4, kBarCy + 2 - fonts::Tiny8.baselineFix);
+  }
+  c.commit();
+}
+
 // La franja va en tres trozos (el sprite no llega a 480 de ancho):
-//   [ marca + nombre de pagina ] [ puntos de pagina ] [ USB  APP ]
+//   [ marca + nombre de pagina + puntos ] [ hora ] [ USB  APP ]
 // con una linea fina encima que la separa de la rejilla.
 void DeckScreen::_renderBar(Canvas& c) {
   const Theme& t = theme::active();
-  constexpr int16_t kZoneW = layout::kScreenW / 3;  // 160
-  const int16_t cy = ld::kBarH / 2 + 1;
+  const int16_t cy = kBarCy;
 
-  // Izquierda: nombre de la pagina con una marca de color delante.
+  // Izquierda: nombre de la pagina con una marca de color delante y, detras,
+  // un punto por pagina. Si no caben los puntos, "3/20"; si tampoco, nada (el
+  // nombre manda).
   {
     TFT_eSprite& r = c.open(0, ld::kBarY, kZoneW, ld::kBarH, t.background);
     r.drawFastHLine(ld::kX0, 0, kZoneW - ld::kX0, t.calendarLine);
@@ -269,18 +335,15 @@ void DeckScreen::_renderBar(Canvas& c) {
     c.setFont(fonts::Body16);
     r.setTextDatum(ML_DATUM);
     r.setTextColor(t.foreground, t.background);
-    r.drawString(deck::page(_page).name, ld::kX0 + 14, cy - fonts::Body16.baselineFix);
-    c.commit();
-  }
+    const int16_t nameX = ld::kX0 + 14;
+    r.drawString(deck::page(_page).name, nameX, cy - fonts::Body16.baselineFix);
 
-  // Centro: un punto por pagina (o "3/20" si no caben).
-  {
-    TFT_eSprite& r = c.open(kZoneW, ld::kBarY, kZoneW, ld::kBarH, t.background);
-    r.drawFastHLine(0, 0, kZoneW, t.calendarLine);
     const uint8_t n = deck::pageCount();
-    constexpr int16_t kStep = 14, kR = 4;
-    if (n > 1 && n * kStep <= kZoneW - 16) {
-      const int16_t x0 = kZoneW / 2 - (n - 1) * kStep / 2;
+    const int16_t from = nameX + r.textWidth(deck::page(_page).name) + 10;
+    const int16_t room = kZoneW - 6 - from;
+    constexpr int16_t kStep = 11, kR = 3;
+    if (n > 1 && (n - 1) * kStep + 2 * (kR + 1) <= room) {
+      const int16_t x0 = from + kR + 1;
       for (uint8_t i = 0; i < n; ++i) {
         const int16_t x = x0 + i * kStep;
         if (i == _page) {
@@ -291,14 +354,18 @@ void DeckScreen::_renderBar(Canvas& c) {
       }
     } else if (n > 1) {
       char buf[12];
-      snprintf(buf, sizeof(buf), "%u / %u", _page + 1, n);
-      c.setFont(fonts::Body16);
-      r.setTextDatum(MC_DATUM);
-      r.setTextColor(t.secondaryForeground, t.background);
-      r.drawString(buf, kZoneW / 2, cy - fonts::Body16.baselineFix);
+      snprintf(buf, sizeof(buf), "%u/%u", _page + 1, n);
+      c.setFont(fonts::Tiny8);
+      if (r.textWidth(buf) <= room) {
+        r.setTextDatum(ML_DATUM);
+        r.setTextColor(t.secondaryForeground, t.background);
+        r.drawString(buf, from, cy - fonts::Tiny8.baselineFix);
+      }
     }
     c.commit();
   }
+
+  _renderClock(c);
 
   // Derecha: estado del USB (el teclado) y de la app.
   _usbShown = usbhid::ready();
